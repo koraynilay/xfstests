@@ -1,0 +1,9 @@
+QA output created by 827
+---------------------Y- ./enc_file
+VER1 reject rw_mask=FS_XFLAG_ENCRYPT
+Can not set fsxattr on ./enc_file: Operation not supported
+Can not set fsxattr on ./enc_file: Operation not supported
+VER1 --no-rmw NODUMP toggle preserves ENCRYPT
+------d--------------Y- ./enc_file
+---------------------Y- ./enc_file
+------d---------------- ./plain_file

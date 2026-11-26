@@ -1,0 +1,14 @@
+QA output created by 833
+VER1 overlay GET masks sane
+Unprivileged userns masked NODUMP preserves IMMUTABLE/APPEND
+--i---d---------------- ./imm
+Can not set fsxattr on ./imm: Operation not permitted
+---a--d---------------- ./app
+Can not set fsxattr on ./app: Operation not permitted
+VER1 protattr persistence after remount
+--i---d---------------- ./imm
+---a--d---------------- ./app
+--i-------------------- ./imm
+VER1 directory masked NODUMP and ro casefold rejection
+--i---d---------------- ./dir
+Can not set fsxattr on ./dir: Operation not supported

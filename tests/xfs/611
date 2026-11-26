@@ -1,0 +1,80 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 611
+#
+# Test upstream XFS extsize/cowextsize preservation across VER0 file_attr,
+# recompiled VER0 (rw_mask=0), xfs_io, and chattr.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl
+
+. ./common/filter
+
+_require_scratch
+_require_test_program "file_attr"
+_require_test_program "file_attr_ver1"
+_require_file_attr
+_require_xfs_io_command "extsize"
+_require_chattr d
+
+_scratch_mkfs >>$seqres.full 2>&1
+_scratch_mount
+_xfs_force_bdev data $SCRATCH_MNT
+
+file_attr() {
+	$here/src/file_attr "$@"
+}
+
+file_attr_ver1() {
+	$here/src/file_attr_ver1 "$@"
+}
+
+blksz=$(_get_block_size $SCRATCH_MNT)
+hint=$((blksz * 4))
+
+dir=$SCRATCH_MNT/dir
+mkdir $dir
+touch $dir/foo
+
+$XFS_IO_PROG -F -r -c "extsize $hint" $dir/foo
+$XFS_IO_PROG -F -r -c "extsize $hint" $dir
+
+echo "Toggle NODUMP across legacy APIs preserves extsize"
+file_attr --set --set-nodump $dir ./foo
+file_attr --get $dir ./foo | _filter_vfs_file_attributes ~deE
+$XFS_IO_PROG -F -r -c "extsize" $dir/foo | _filter_scratch | sed "s/$hint/HINT/"
+
+$XFS_IO_PROG -F -r -c "chattr -d" $dir/foo
+file_attr_ver1 --set --set-nodump --rw-mask 0 $dir ./foo
+file_attr --get $dir ./foo | _filter_vfs_file_attributes ~deE
+$XFS_IO_PROG -F -r -c "extsize" $dir/foo | _filter_scratch | sed "s/$hint/HINT/"
+
+$CHATTR_PROG -d $dir/foo
+file_attr_ver1 --set --no-rmw --rw-mask 0 --xflags 0x880 --extsize $hint $dir ./foo
+file_attr --get $dir ./foo | _filter_vfs_file_attributes ~deE
+file_attr_ver1 --set --no-rmw --rw-mask 0 --xflags 0x800 --extsize $hint $dir ./foo
+file_attr --get $dir ./foo | _filter_vfs_file_attributes ~deE
+$XFS_IO_PROG -F -r -c "extsize" $dir/foo | _filter_scratch | sed "s/$hint/HINT/"
+file_attr_ver1 --set --no-rmw --rw-mask 0 --xflags 0 --extsize $hint $dir ./foo
+
+file_attr --set --set-nodump $SCRATCH_MNT ./dir
+file_attr --get $SCRATCH_MNT ./dir | _filter_vfs_file_attributes ~deE
+$XFS_IO_PROG -F -r -c "extsize" $dir | _filter_scratch | sed "s/$hint/HINT/"
+
+file_attr_ver1 --set --no-rmw --rw-mask 0 --xflags 0 --extsize 0 $dir ./foo
+file_attr --get $dir ./foo | _filter_vfs_file_attributes ~deE
+$XFS_IO_PROG -F -r -c "extsize" $dir/foo | _filter_scratch
+
+cowfile=$dir/cowfoo
+touch $cowfile
+if $XFS_IO_PROG -F -r -c "cowextsize $hint" $cowfile >>$seqres.full 2>&1; then
+	file_attr --set --set-nodump $dir ./cowfoo
+	$XFS_IO_PROG -F -r -c "chattr -d" $cowfile
+	file_attr_ver1 --set --set-nodump --rw-mask 0 $dir ./cowfoo
+	$XFS_IO_PROG -F -r -c "cowextsize" $cowfile | grep -q "\[$hint\]" || \
+		_fail "cowextsize lost after RMW"
+fi
+
+_exit 0

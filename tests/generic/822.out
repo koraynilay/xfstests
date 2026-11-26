@@ -1,0 +1,38 @@
+QA output created by 822
+VER1 struct size and nonzero tail checks
+Can not get fsxattr on ./foo: Invalid argument
+Can not get fsxattr on ./foo: Invalid argument
+Can not get fsxattr on ./foo: Invalid argument
+Can not set fsxattr on ./foo: Invalid argument
+Can not set fsxattr on ./foo: Invalid argument
+Can not set fsxattr on ./foo: Invalid argument
+Can not set fsxattr on ./foo: Invalid argument
+----------------------- ./foo
+Can not set fsxattr on ./foo: Argument list too long
+rw=0x0 ro=0x0
+VER1 unknown and read-only rw_mask checks
+Can not set fsxattr on ./foo: Invalid argument
+Can not set fsxattr on ./foo: Invalid argument
+Can not set fsxattr on ./foo: Operation not supported
+Can not set fsxattr on ./foo: Operation not supported
+Can not set fsxattr on ./foo: Operation not supported
+Can not set fsxattr on ./foo: Operation not supported
+Can not set fsxattr on ./foo: Operation not supported
+Can not set fsxattr on ./foo: Operation not supported
+Can not set fsxattr on ./foo: Operation not supported
+GET masks sane
+VER1 --no-rmw masked set, clear, clamping, and --null-path
+---a--d---------------- ./foo
+---a------------------- ./foo
+---a--d---------------- TEST_FILE
+----------------------- ./foo
+------d---------------- ./foo
+Can not set fsxattr on ./foo: Read-only file system
+AT_FILEATTR_MASKS validation and rw_mask=0 -EINVAL checks
+Can not get fsxattr on ./foo: Invalid argument
+Can not set fsxattr on ./foo: Invalid argument
+Can not set fsxattr on ./foo: Invalid argument
+Can not set fsxattr on ./foo: Invalid argument
+rw=0x0 ro=0x0
+Can not set fsxattr on ./foo: Invalid argument
+------d---------------- ./foo

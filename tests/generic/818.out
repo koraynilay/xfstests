@@ -1,0 +1,8 @@
+QA output created by 818
+Initial VERITY reporting
+----------------v------ ./verity_file
+Toggle NODUMP preserves VERITY across legacy APIs
+------d---------v------ ./verity_file
+----------------v------ ./verity_file
+------d---------v------ ./verity_file
+------d---------------- ./plain_file

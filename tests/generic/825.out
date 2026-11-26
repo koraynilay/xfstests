@@ -1,0 +1,9 @@
+QA output created by 825
+-----------------F----- ./cfdir
+VER1 reject rw_mask=FS_XFLAG_CASEFOLD
+Can not set fsxattr on ./cfdir: Operation not supported
+Can not set fsxattr on ./cfdir: Operation not supported
+VER1 --no-rmw NODUMP toggle preserves CASEFOLD
+------d----------F----- ./cfdir
+-----------------F----- ./cfdir
+------d---------------- ./plain_dir

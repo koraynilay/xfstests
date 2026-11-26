@@ -1,0 +1,7 @@
+QA output created by 821
+Toggle NODUMP preserves ENCRYPT across legacy APIs
+------d---------- ./enc_file
+----------------- ./enc_file
+------d---------- ./enc_file
+----------------- ./enc_file
+------d---------- ./enc_file

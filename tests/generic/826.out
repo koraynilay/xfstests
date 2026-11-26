@@ -1,0 +1,9 @@
+QA output created by 826
+--------------------R-- ./comp_file
+VER1 reject rw_mask=FS_XFLAG_COMPR
+Can not set fsxattr on ./comp_file: Operation not supported
+Can not set fsxattr on ./comp_file: Operation not supported
+VER1 --no-rmw NODUMP toggle preserves COMPR
+------d-------------R-- ./comp_file
+--------------------R-- ./comp_file
+------d---------------- ./plain_file

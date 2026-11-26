@@ -1,0 +1,10 @@
+QA output created by 830
+Mount-wide CASEFOLD preservation across legacy APIs
+-----------------F----- ./foo
+------d----------F----- ./foo
+------d----------F----- ./foo
+-----------------F----- ./foo
+------d----------F----- ./foo
+-----------------F----- ./foo
+------d----------F----- ./foo
+-----------------F----- ./foo

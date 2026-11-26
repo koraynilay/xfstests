@@ -1,0 +1,69 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 831
+#
+# Test FILE_ATTR_SIZE_VER1 mount-wide casefold (-o nocase, e.g. ntfs) masks
+# and preservation across --no-rmw updates.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl casefold
+
+. ./common/filter
+
+_require_scratch
+_require_test_program "file_attr_ver1"
+_require_file_attr
+$here/src/file_attr_ver1 --get --size 28 $TEST_DIR >/dev/null 2>&1 && \
+	_notrun "kernel does not support FILE_ATTR_SIZE_VER1"
+
+_scratch_mkfs >>$seqres.full 2>&1
+_try_scratch_mount -o nocase >>$seqres.full 2>&1 || \
+	_notrun "$FSTYP -o nocase not supported"
+
+file_attr_ver1() {
+	$here/src/file_attr_ver1 "$@"
+}
+
+_filter_ver1_xflags() {
+	local regex="[$(echo "aACdeEfFnNpPrRsStvxXY9" | tr -d "${1#\~}")]"
+
+	awk "{ printf \"%s \", gensub(\"$regex\", \"-\", \"g\", \$1) } { print \$2 }"
+}
+
+testdir=$SCRATCH_MNT/dir
+mkdir $testdir
+touch $testdir/foo
+
+masks=$(file_attr_ver1 --get --print-masks $testdir ./foo)
+echo "$masks" >>$seqres.full
+echo "$masks" | awk '{print $1}' | grep -q 'F' || \
+	_notrun "$FSTYP -o nocase does not report FS_XFLAG_CASEFOLD"
+echo "$masks" | awk '
+{
+	for (i = 1; i <= NF; i++) {
+		if ($i ~ /^rw=/)
+			rw = strtonum(substr($i, 4))
+		else if ($i ~ /^ro=/)
+			ro = strtonum(substr($i, 4))
+	}
+	if (and(ro, 0x40000) == 0 || and(rw, 0x40000) != 0)
+		exit 1
+	if (and(rw, ro) != 0 || and(rw, 0x80) == 0)
+		exit 2
+}
+' || _fail "unexpected -o nocase masks: $masks"
+echo "$masks" | _filter_ver1_xflags ~dF
+
+echo "VER1 reject rw_mask=FS_XFLAG_CASEFOLD on -o nocase"
+file_attr_ver1 --set --no-rmw --rw-mask 0x40000 --xflags 0 $testdir ./foo
+file_attr_ver1 --set --no-rmw --rw-mask 0x40000 --xflags 0x40000 $testdir ./foo
+
+echo "VER1 --no-rmw NODUMP toggle preserves -o nocase CASEFOLD"
+file_attr_ver1 --set --no-rmw --rw-mask 0x80 --xflags 0x640080 $testdir ./foo
+file_attr_ver1 --get $testdir ./foo | _filter_ver1_xflags ~dF
+file_attr_ver1 --set --no-rmw --rw-mask 0x80 --xflags 0 $testdir ./foo
+file_attr_ver1 --get $testdir ./foo | _filter_ver1_xflags ~dF
+
+_exit 0
