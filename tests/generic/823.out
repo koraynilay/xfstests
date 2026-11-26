@@ -1,0 +1,26 @@
+QA output created by 823
+VER1 set projid directly via rw_mask=FS_XFLAG_PROJID
+-------------------9--- ./foo
+projid=42
+projid = 42
+----------------------- ./foo
+rw=0x0 ro=0x0 projid=42
+VER1 toggle NODUMP without PROJID in rw_mask preserves projid=42
+------d------------9--- ./foo
+projid=42
+-------------------9--- ./foo
+projid=42
+VER1 clear PROJID via rw_mask requires fa_projid=0
+Can not set fsxattr on ./foo: Invalid argument
+-------------------9--- ./foo
+projid=42
+projid = 42
+----------------------- ./foo
+projid=0
+projid = 0
+Can not set fsxattr on ./foo: Invalid argument
+-------------------9--- ./foo
+projid=42
+----------------------- ./foo
+projid=0
+projid = 0

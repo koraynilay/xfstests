@@ -1,0 +1,37 @@
+QA output created by 673
+VER1 regular file extsize mask checks
+----------e------------ ./foo
+extsize=HINT cowextsize=0
+------d---e------------ ./foo
+extsize=HINT cowextsize=0
+------d---e------------ ./foo
+extsize=HINT cowextsize=0
+----------e------------ ./foo
+extsize=HINT cowextsize=0
+Can not set fsxattr on ./foo: Invalid argument
+----------e------------ ./foo
+extsize=HINT cowextsize=0
+----------------------- ./foo
+extsize=0 cowextsize=0
+----------------------- ./foo
+extsize=0 cowextsize=0
+Can not set fsxattr on ./foo: Invalid argument
+----------e------------ ./foo
+extsize=HINT cowextsize=0
+----------------------- ./foo
+extsize=0 cowextsize=0
+VER1 wrong-type EXTSZINHERIT on regular file and EXTSIZE on directory
+Can not set fsxattr on ./foo: Invalid argument
+Can not set fsxattr on ./dir: Invalid argument
+VER1 directory extszinherit mask checks
+-----------E----------- ./dir
+extsize=HINT cowextsize=0
+-----------E----------- ./dir
+extsize=HINT cowextsize=0
+------d----E----------- ./dir
+extsize=HINT cowextsize=0
+Can not set fsxattr on ./dir: Invalid argument
+------d----E----------- ./dir
+extsize=HINT cowextsize=0
+----------------------- ./dir
+extsize=0 cowextsize=0

@@ -1,0 +1,8 @@
+QA output created by 831
+-----------------F----- ./foo
+VER1 reject rw_mask=FS_XFLAG_CASEFOLD on -o nocase
+Can not set fsxattr on ./foo: Operation not supported
+Can not set fsxattr on ./foo: Operation not supported
+VER1 --no-rmw NODUMP toggle preserves -o nocase CASEFOLD
+------d----------F----- ./foo
+-----------------F----- ./foo

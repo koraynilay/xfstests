@@ -1,0 +1,14 @@
+QA output created by 817
+projid = 42
+Toggle NODUMP across legacy APIs preserves projid=42
+------d---------- ./foo
+projid = 42
+projid = 42
+----------------- ./foo
+projid = 42
+------d---------- ./foo
+projid = 42
+----------------- ./foo
+projid = 42
+projid = 99
+projid = 0

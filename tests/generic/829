@@ -1,0 +1,103 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 829
+#
+# Test FILE_ATTR_SIZE_VER1 capability and FS_XFLAG_PROJID validation inside a
+# non-init user namespace, including unsetting non-zero/zero projid with
+# non-zero/zero field values.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl
+
+. ./common/filter
+
+_require_scratch
+_require_userns
+_require_test_program "file_attr_ver1"
+_require_file_attr
+$here/src/file_attr_ver1 --get --size 28 $TEST_DIR >/dev/null 2>&1 && \
+	_notrun "kernel does not support FILE_ATTR_SIZE_VER1"
+_require_chattr a
+_require_chattr d
+
+case "$FSTYP" in
+ext4)
+	_scratch_mkfs "-O project" >>$seqres.full 2>&1 || _scratch_mkfs >>$seqres.full 2>&1
+	;;
+f2fs)
+	_scratch_mkfs "-O extra_attr,project_quota" >>$seqres.full 2>&1 || \
+		_scratch_mkfs >>$seqres.full 2>&1
+	;;
+*)
+	_scratch_mkfs >>$seqres.full 2>&1
+	;;
+esac
+_scratch_mount
+
+file_attr_ver1() {
+	$here/src/file_attr_ver1 "$@"
+}
+
+in_userns() {
+	$here/src/nsexec -z -s -U -M "0 0 1" -G "0 0 1" "$@"
+}
+
+testdir=$SCRATCH_MNT/nsdir
+mkdir $testdir
+touch $testdir/foo
+$CHATTR_PROG +a $testdir/foo
+
+echo "VER1 CAP_LINUX_IMMUTABLE checks in non-init userns"
+in_userns $here/src/file_attr_ver1 --set --no-rmw --rw-mask 0x10 --xflags 0 \
+	$testdir ./foo
+in_userns $here/src/file_attr_ver1 --set --no-rmw --rw-mask 0x80 --xflags 0x80 \
+	$testdir ./foo
+file_attr_ver1 --get $testdir ./foo | awk '{print $1}' | grep -q '^---a--d' || \
+	_fail "NODUMP/APPEND missing after VER1 masked set in userns"
+$CHATTR_PROG -a -d $testdir/foo
+
+if $XFS_IO_PROG -F -r -c "chproj 42" $testdir/foo >>$seqres.full 2>&1; then
+	touch $testdir/zfile
+
+	# Clearing non-zero projid=42 in userns must fail (both with stale projid and with projid=0)
+	if in_userns $here/src/file_attr_ver1 --set --rw-mask 0x100000 \
+	   --xflags 0 $testdir ./foo >>$seqres.full 2>&1; then
+		_fail "VER1 RMW projid clear succeeded in non-init userns"
+	fi
+	if in_userns $here/src/file_attr_ver1 --set --no-rmw --rw-mask 0x100000 \
+	   --xflags 0 --projid 42 $testdir ./foo >>$seqres.full 2>&1; then
+		_fail "VER1 masked projid clear with stale value succeeded in non-init userns"
+	fi
+	if in_userns $here/src/file_attr_ver1 --set --no-rmw --rw-mask 0x100000 \
+	   --xflags 0 --projid 0 $testdir ./foo >>$seqres.full 2>&1; then
+		_fail "VER1 masked projid clear succeeded in non-init userns"
+	fi
+	$XFS_IO_PROG -r -c "lsproj" $testdir/foo | grep -q 'projid = 42' || \
+		_fail "projid=42 modified in non-init userns"
+
+	# Changing unrelated flags with projid=0 field must preserve projid=42
+	in_userns $here/src/file_attr_ver1 --set --no-rmw --rw-mask 0x80 \
+		--xflags 0x80 --projid 0 $testdir ./foo || \
+		_fail "VER1 masked NODUMP failed in non-init userns on projid=42"
+	$XFS_IO_PROG -r -c "lsproj" $testdir/foo | grep -q 'projid = 42' || \
+		_fail "projid=42 lost on userns NODUMP set"
+
+	# Clearing projid=0 with non-zero fa_projid=99 must fail with -EINVAL
+	if in_userns $here/src/file_attr_ver1 --set --no-rmw --rw-mask 0x100000 \
+	   --xflags 0 --projid 99 $testdir ./zfile >>$seqres.full 2>&1; then
+		_fail "VER1 masked clear with non-zero projid succeeded in non-init userns"
+	fi
+	in_userns $here/src/file_attr_ver1 --set --no-rmw --rw-mask 0x100000 \
+		--xflags 0 --projid 0 $testdir ./zfile || \
+		_fail "VER1 masked clear on projid=0 with projid=0 failed in non-init userns"
+
+	# Changing projid=0 -> 42 in userns must fail
+	if in_userns $here/src/file_attr_ver1 --set --no-rmw --rw-mask 0x100000 \
+	   --xflags 0x100000 --projid 42 $testdir ./zfile >>$seqres.full 2>&1; then
+		_fail "VER1 projid 0->42 succeeded in non-init userns"
+	fi
+fi
+
+_exit 0

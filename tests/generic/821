@@ -1,0 +1,69 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 821
+#
+# Test upstream FS_ENCRYPT_FL preservation across VER0 file_attr, recompiled
+# VER0 (rw_mask=0), xfs_io, and chattr.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl encrypt
+
+. ./common/filter
+. ./common/encrypt
+
+_require_scratch_encryption
+_require_test_program "file_attr"
+_require_test_program "file_attr_ver1"
+_require_file_attr
+_require_command "$KEYCTL_PROG" keyctl
+_require_command "$CHATTR_PROG" chattr
+
+_init_session_keyring
+
+_scratch_mkfs_encrypted >>$seqres.full 2>&1
+_scratch_mount
+
+file_attr() {
+	$here/src/file_attr "$@"
+}
+
+file_attr_ver1() {
+	$here/src/file_attr_ver1 "$@"
+}
+
+has_lsattr_flag() {
+	$LSATTR_PROG "$1" | awk '{print $1}' | grep -q "$2" || \
+		_fail "lsattr flag $2 lost on $1"
+}
+
+edir=$SCRATCH_MNT/edir
+mkdir $edir
+keydesc=$(_generate_session_encryption_key)
+_set_encpolicy $edir $keydesc
+_pwrite_byte 0xcd 0 4096 $edir/enc_file > /dev/null
+sync
+
+echo "Toggle NODUMP preserves ENCRYPT across legacy APIs"
+file_attr --set --set-nodump $edir ./enc_file
+file_attr --get $edir ./enc_file | _filter_vfs_file_attributes ~d
+has_lsattr_flag $edir/enc_file E
+
+$XFS_IO_PROG -F -r -c "chattr -d" $edir/enc_file
+file_attr --get $edir ./enc_file | _filter_vfs_file_attributes ~d
+has_lsattr_flag $edir/enc_file E
+
+file_attr_ver1 --set --set-nodump --rw-mask 0 $edir ./enc_file
+file_attr --get $edir ./enc_file | _filter_vfs_file_attributes ~d
+has_lsattr_flag $edir/enc_file E
+
+$CHATTR_PROG -d $edir/enc_file
+file_attr --get $edir ./enc_file | _filter_vfs_file_attributes ~d
+has_lsattr_flag $edir/enc_file E
+
+file_attr_ver1 --set --no-rmw --rw-mask 0 --xflags 0x80 $edir ./enc_file
+file_attr --get $edir ./enc_file | _filter_vfs_file_attributes ~d
+has_lsattr_flag $edir/enc_file E
+
+_exit 0

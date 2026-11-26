@@ -1,0 +1,26 @@
+QA output created by 816
+Upstream error and struct size checks
+Can not get fsxattr on ./foo: Invalid argument
+Can not set fsxattr on ./foo: Invalid argument
+Can not get fsxattr on ./foo: Argument list too long
+Can not get fsxattr on ./foo: Invalid argument
+Can not set fsxattr on ./foo: Argument list too long
+Can not set fsxattr on ./foo: Invalid argument
+----------------------- ./foo
+Can not set fsxattr on ./foo: Argument list too long
+Can not set fsxattr on ./foo: Invalid argument
+Can not set fsxattr on ./foo: Invalid argument
+Recompiled legacy VER0 (rw_mask=0) RMW
+---a--d---------------- ./foo
+---a------------------- ./foo
+---a------------------- ./foo
+VER0 binary, NULL AT_EMPTY_PATH, chattr, and xfs_io interop
+---a--d---------- ./foo
+---a--d---------------- TEST_FILE
+---a------------------- TEST_FILE
+---a--d---------- ./foo
+---a------------- ./foo
+Read-only mount EROFS checks
+----------------- ./foo
+Can not set fsxattr on ./foo: Read-only file system
+Can not set fsxattr on ./foo: Read-only file system

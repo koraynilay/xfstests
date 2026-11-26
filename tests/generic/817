@@ -1,0 +1,84 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 817
+#
+# Test upstream project ID preservation across VER0 file_attr, recompiled
+# VER0 (rw_mask=0), chattr, and xfs_io.
+#
+. ./common/preamble
+_begin_fstest auto quick quota ioctl
+
+. ./common/filter
+
+_require_scratch
+_require_test_program "file_attr"
+_require_test_program "file_attr_ver1"
+_require_file_attr
+_require_xfs_io_command "chproj"
+_require_xfs_io_command "chattr" "d"
+_require_chattr d
+
+case "$FSTYP" in
+ext4)
+	_scratch_mkfs "-O project" >$seqres.full 2>&1 || \
+		_notrun "ext4 -O project unsupported"
+	;;
+f2fs)
+	_scratch_mkfs "-O extra_attr,project_quota" >$seqres.full 2>&1 || \
+		_notrun "f2fs project_quota mkfs unsupported"
+	;;
+*)
+	_scratch_mkfs >$seqres.full 2>&1
+	;;
+esac
+_scratch_mount
+
+$XFS_IO_PROG -F -f -c "chproj 42" $SCRATCH_MNT/.proj_probe >>$seqres.full 2>&1 || \
+	_notrun "$FSTYP does not support projid"
+rm -f $SCRATCH_MNT/.proj_probe
+
+file_attr() {
+	$here/src/file_attr "$@"
+}
+
+file_attr_ver1() {
+	$here/src/file_attr_ver1 "$@"
+}
+
+testdir=$SCRATCH_MNT/prjdir
+mkdir $testdir
+touch $testdir/foo
+
+$XFS_IO_PROG -r -c "chproj 42" $testdir/foo
+$XFS_IO_PROG -r -c "lsproj" $testdir/foo
+
+echo "Toggle NODUMP across legacy APIs preserves projid=42"
+file_attr --set --set-nodump $testdir ./foo
+file_attr --get $testdir ./foo | _filter_vfs_file_attributes ~d
+$XFS_IO_PROG -r -c "lsproj" $testdir/foo
+
+file_attr_ver1 --set --set-nodump --rw-mask 0 $testdir ./foo
+$XFS_IO_PROG -r -c "lsproj" $testdir/foo
+
+$CHATTR_PROG -d $testdir/foo
+file_attr --get $testdir ./foo | _filter_vfs_file_attributes ~d
+$XFS_IO_PROG -r -c "lsproj" $testdir/foo
+
+$XFS_IO_PROG -r -c "chattr +d" $testdir/foo
+file_attr --get $testdir ./foo | _filter_vfs_file_attributes ~d
+$XFS_IO_PROG -r -c "lsproj" $testdir/foo
+
+file_attr_ver1 --set --no-rmw --rw-mask 0 --xflags 0 --projid 42 $testdir ./foo
+file_attr --get $testdir ./foo | _filter_vfs_file_attributes ~d
+$XFS_IO_PROG -r -c "lsproj" $testdir/foo
+
+file_attr_ver1 --set --no-rmw --rw-mask 0 --xflags 0 --projid 99 $testdir ./foo
+$XFS_IO_PROG -r -c "lsproj" $testdir/foo
+
+$CHATTR_PROG -d $testdir/foo
+$XFS_IO_PROG -r -c "chproj 0" $testdir/foo
+$XFS_IO_PROG -r -c "lsproj" $testdir/foo
+
+_exit 0
