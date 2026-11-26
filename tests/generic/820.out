@@ -1,0 +1,7 @@
+QA output created by 820
+Toggle NODUMP preserves COMPR across legacy APIs
+------d---------- ./comp_file
+----------------- ./comp_file
+------d---------- ./comp_file
+----------------- ./comp_file
+------d---------- ./comp_file

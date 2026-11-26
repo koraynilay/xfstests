@@ -1,0 +1,67 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 818
+#
+# Test upstream FS_XFLAG_VERITY preservation across VER0 file_attr,
+# recompiled VER0 (rw_mask=0), xfs_io, and chattr.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl verity
+
+. ./common/filter
+. ./common/verity
+
+_require_scratch_verity
+_require_test_program "file_attr"
+_require_test_program "file_attr_ver1"
+_require_file_attr
+_require_command "$CHATTR_PROG" chattr
+
+_scratch_mkfs_verity >>$seqres.full 2>&1
+_scratch_mount
+
+file_attr() {
+	$here/src/file_attr "$@"
+}
+
+file_attr_ver1() {
+	$here/src/file_attr_ver1 "$@"
+}
+
+_filter_ver1_xflags() {
+	local regex="[$(echo "aACdeEfFnNpPrRsStvxXY9" | tr -d "${1#\~}")]"
+
+	awk "{ printf \"%s \", gensub(\"$regex\", \"-\", \"g\", \$1) } { print \$2 }"
+}
+
+_pwrite_byte 0xcd 0 8192 $SCRATCH_MNT/verity_file > /dev/null
+_fsv_enable $SCRATCH_MNT/verity_file
+
+echo "Initial VERITY reporting"
+file_attr_ver1 --get $SCRATCH_MNT ./verity_file | _filter_ver1_xflags ~dv
+
+echo "Toggle NODUMP preserves VERITY across legacy APIs"
+file_attr --set --set-nodump $SCRATCH_MNT ./verity_file
+file_attr_ver1 --get $SCRATCH_MNT ./verity_file | _filter_ver1_xflags ~dv
+
+file_attr_ver1 --set --rw-mask 0 --xflags 0x20000 $SCRATCH_MNT ./verity_file
+file_attr_ver1 --get $SCRATCH_MNT ./verity_file | _filter_ver1_xflags ~dv
+
+$XFS_IO_PROG -F -r -c "chattr +d" $SCRATCH_MNT/verity_file
+file_attr_ver1 --get $SCRATCH_MNT ./verity_file | _filter_ver1_xflags ~dv
+$XFS_IO_PROG -F -r -c "chattr -d" $SCRATCH_MNT/verity_file
+
+if $CHATTR_PROG +d $SCRATCH_MNT/verity_file >>$seqres.full 2>&1; then
+	file_attr_ver1 --get $SCRATCH_MNT ./verity_file | \
+		awk '{print $1}' | grep -q 'v' || _fail "chattr +d lost VERITY"
+	$CHATTR_PROG -d $SCRATCH_MNT/verity_file
+fi
+
+touch $SCRATCH_MNT/plain_file
+file_attr_ver1 --set --no-rmw --rw-mask 0 --xflags 0x20080 \
+	$SCRATCH_MNT ./plain_file
+file_attr_ver1 --get $SCRATCH_MNT ./plain_file | _filter_ver1_xflags ~dv
+
+_exit 0

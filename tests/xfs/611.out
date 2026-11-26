@@ -1,0 +1,14 @@
+QA output created by 611
+Toggle NODUMP across legacy APIs preserves extsize
+------d---e------ ./foo
+[HINT] SCRATCH_MNT/dir/foo
+------d---e------ ./foo
+[HINT] SCRATCH_MNT/dir/foo
+------d---e------ ./foo
+----------e------ ./foo
+[HINT] SCRATCH_MNT/dir/foo
+Can not set fsxattr on ./foo: Invalid argument
+------d----E----- ./dir
+[HINT] SCRATCH_MNT/dir
+----------------- ./foo
+[0] SCRATCH_MNT/dir/foo

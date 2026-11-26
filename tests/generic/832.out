@@ -1,0 +1,14 @@
+QA output created by 832
+Initial protattr state
+--i-------------- ./imm
+---a------------- ./app
+Unprivileged userns VER0 and recompiled VER0 (rw_mask=0) checks
+Can not set fsxattr on ./imm: Operation not permitted
+--i---d---------- ./imm
+Can not set fsxattr on ./app: Operation not permitted
+---a--d---------------- ./app
+Attributes after overlay remount
+--i---d---------- ./imm
+---a--d---------- ./app
+Directory fileattr checks
+--i---d---------- ./dir

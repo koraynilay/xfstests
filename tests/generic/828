@@ -1,0 +1,77 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 828
+#
+# Test upstream file_setattr() capability and project ID checks inside a
+# non-init user namespace using VER0 and recompiled VER0 (rw_mask=0).
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl
+
+. ./common/filter
+
+_require_scratch
+_require_userns
+_require_test_program "file_attr"
+_require_test_program "file_attr_ver1"
+_require_file_attr
+_require_chattr a
+_require_chattr d
+
+case "$FSTYP" in
+ext4)
+	_scratch_mkfs "-O project" >>$seqres.full 2>&1 || _scratch_mkfs >>$seqres.full 2>&1
+	;;
+f2fs)
+	_scratch_mkfs "-O extra_attr,project_quota" >>$seqres.full 2>&1 || \
+		_scratch_mkfs >>$seqres.full 2>&1
+	;;
+*)
+	_scratch_mkfs >>$seqres.full 2>&1
+	;;
+esac
+_scratch_mount
+
+file_attr_ver1() {
+	$here/src/file_attr_ver1 "$@"
+}
+
+in_userns() {
+	$here/src/nsexec -z -s -U -M "0 0 1" -G "0 0 1" "$@"
+}
+
+testdir=$SCRATCH_MNT/nsdir
+mkdir $testdir
+touch $testdir/foo
+$CHATTR_PROG +a $testdir/foo
+
+echo "Upstream CAP_LINUX_IMMUTABLE checks in non-init userns"
+in_userns $here/src/file_attr_ver1 --set --no-rmw --rw-mask 0 --xflags 0 \
+	$testdir ./foo
+in_userns $here/src/file_attr --set --set-nodump $testdir ./foo
+file_attr_ver1 --get $testdir ./foo | awk '{print $1}' | grep -q '^---a--d' || \
+	_fail "NODUMP/APPEND missing after VER0 set in userns"
+
+$CHATTR_PROG -d $testdir/foo
+in_userns $here/src/file_attr_ver1 --set --set-nodump --rw-mask 0 $testdir ./foo
+file_attr_ver1 --get $testdir ./foo | awk '{print $1}' | grep -q '^---a--d' || \
+	_fail "NODUMP/APPEND missing after recompiled VER0 set in userns"
+$CHATTR_PROG -a -d $testdir/foo
+
+if $XFS_IO_PROG -F -r -c "chproj 42" $testdir/foo >>$seqres.full 2>&1; then
+	in_userns $here/src/file_attr --set --set-nodump $testdir ./foo || \
+		_fail "VER0 NODUMP failed in userns on projid=42 inode"
+	$XFS_IO_PROG -r -c "lsproj" $testdir/foo | grep -q 'projid = 42' || \
+		_fail "projid=42 lost in userns"
+
+	if in_userns $here/src/file_attr_ver1 --set --no-rmw --rw-mask 0 \
+	   --xflags 0 --projid 99 $testdir ./foo >>$seqres.full 2>&1; then
+		_fail "recompiled VER0 changed projid inside non-init userns"
+	fi
+	$XFS_IO_PROG -r -c "lsproj" $testdir/foo | grep -q 'projid = 42' || \
+		_fail "projid=42 modified after rejected userns set"
+fi
+
+_exit 0

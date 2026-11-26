@@ -1,0 +1,85 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 827
+#
+# Test FILE_ATTR_SIZE_VER1 FS_XFLAG_ENCRYPT reporting, ro_mask/rw_mask
+# enforcement, and preservation across --no-rmw masked NODUMP toggles.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl encrypt
+
+. ./common/filter
+. ./common/encrypt
+
+_require_scratch_encryption
+_require_test_program "file_attr_ver1"
+_require_file_attr
+$here/src/file_attr_ver1 --get --size 28 $TEST_DIR >/dev/null 2>&1 && \
+	_notrun "kernel does not support FILE_ATTR_SIZE_VER1"
+_require_command "$KEYCTL_PROG" keyctl
+
+_init_session_keyring
+
+_scratch_mkfs_encrypted >>$seqres.full 2>&1
+_scratch_mount
+
+file_attr_ver1() {
+	$here/src/file_attr_ver1 "$@"
+}
+
+_filter_ver1_xflags() {
+	local regex="[$(echo "aACdeEfFnNpPrRsStvxXY9" | tr -d "${1#\~}")]"
+
+	awk "{ printf \"%s \", gensub(\"$regex\", \"-\", \"g\", \$1) } { print \$2 }"
+}
+
+has_lsattr_flag() {
+	$LSATTR_PROG "$1" | awk '{print $1}' | grep -q "$2" || \
+		_fail "lsattr flag $2 lost on $1"
+}
+
+edir=$SCRATCH_MNT/edir
+mkdir $edir
+keydesc=$(_generate_session_encryption_key)
+_set_encpolicy $edir $keydesc
+_pwrite_byte 0xcd 0 4096 $edir/enc_file > /dev/null
+sync
+
+masks=$(file_attr_ver1 --get --print-masks $edir ./enc_file)
+echo "$masks" >>$seqres.full
+echo "$masks" | awk '
+{
+	for (i = 1; i <= NF; i++) {
+		if ($i ~ /^rw=/)
+			rw = strtonum(substr($i, 4))
+		else if ($i ~ /^ro=/)
+			ro = strtonum(substr($i, 4))
+	}
+	if ((rw != 0 || ro != 0) && (and(ro, 0x400000) == 0 || and(rw, 0x400000) != 0))
+		exit 1
+}
+' || _fail "unexpected ENCRYPT masks: $masks"
+echo "$masks" | _filter_ver1_xflags ~dY
+
+echo "VER1 reject rw_mask=FS_XFLAG_ENCRYPT"
+file_attr_ver1 --set --no-rmw --rw-mask 0x400000 --xflags 0 $edir ./enc_file
+file_attr_ver1 --set --no-rmw --rw-mask 0x400000 --xflags 0x400000 \
+	$edir ./enc_file
+
+echo "VER1 --no-rmw NODUMP toggle preserves ENCRYPT"
+file_attr_ver1 --set --no-rmw --rw-mask 0x80 --xflags 0x80 $edir ./enc_file
+file_attr_ver1 --get $edir ./enc_file | _filter_ver1_xflags ~dY
+has_lsattr_flag $edir/enc_file E
+
+file_attr_ver1 --set --no-rmw --rw-mask 0x80 --xflags 0 $edir ./enc_file
+file_attr_ver1 --get $edir ./enc_file | _filter_ver1_xflags ~dY
+has_lsattr_flag $edir/enc_file E
+
+touch $SCRATCH_MNT/plain_file
+file_attr_ver1 --set --no-rmw --rw-mask 0x80 --xflags 0x400080 \
+	$SCRATCH_MNT ./plain_file
+file_attr_ver1 --get $SCRATCH_MNT ./plain_file | _filter_ver1_xflags ~dY
+
+_exit 0

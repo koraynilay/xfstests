@@ -1,0 +1,90 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 816
+#
+# Test upstream-compatible file_getattr()/file_setattr() UAPI across VER0
+# binaries, recompiled VER0 callers (rw_mask=0), chattr, and xfs_io.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl
+
+. ./common/filter
+
+_require_scratch
+_require_test_program "file_attr"
+_require_test_program "file_attr_ver1"
+_require_file_attr
+_require_chattr a
+_require_chattr d
+_require_xfs_io_command "chattr" "d"
+
+_scratch_mkfs >>$seqres.full 2>&1
+_scratch_mount
+
+file_attr() {
+	$here/src/file_attr "$@"
+}
+
+file_attr_ver1() {
+	$here/src/file_attr_ver1 "$@"
+}
+
+_filter_ver1_xflags() {
+	local regex="[$(echo "aACdeEfFnNpPrRsStvxXY9" | tr -d "${1#\~}")]"
+
+	awk "{ printf \"%s \", gensub(\"$regex\", \"-\", \"g\", \$1) } { print \$2 }"
+}
+
+testdir=$SCRATCH_MNT/dir
+mkdir $testdir
+touch $testdir/foo
+
+echo "Upstream error and struct size checks"
+file_attr_ver1 --get --invalid-at $testdir ./foo
+file_attr_ver1 --set --no-rmw --invalid-at $testdir ./foo
+file_attr_ver1 --get --too-big-arg $testdir ./foo
+file_attr_ver1 --get --too-small-arg $testdir ./foo
+file_attr_ver1 --set --no-rmw --too-big-arg $testdir ./foo
+file_attr_ver1 --set --no-rmw --too-small-arg $testdir ./foo
+file_attr_ver1 --get --size 48 $testdir ./foo | _filter_ver1_xflags ~da
+file_attr_ver1 --set --no-rmw --size 48 --nonzero-tail --rw-mask 0 \
+	--xflags 0 $testdir ./foo
+file_attr_ver1 --set --new-fsx-flag $testdir ./foo
+file_attr_ver1 --set --rw-mask 0 --new-fsx-flag $testdir ./foo
+
+echo "Recompiled legacy VER0 (rw_mask=0) RMW"
+$CHATTR_PROG +a $testdir/foo
+file_attr_ver1 --set --set-nodump --rw-mask 0 $testdir ./foo
+file_attr_ver1 --get $testdir ./foo | _filter_ver1_xflags ~da
+file_attr_ver1 --set --rw-mask 0 --xflags 0x10 $testdir ./foo
+file_attr_ver1 --get $testdir ./foo | _filter_ver1_xflags ~da
+file_attr_ver1 --set --set-nodump --rw-mask 0 $testdir ./foo
+file_attr_ver1 --set --no-rmw --rw-mask 0 --xflags 0x10 $testdir ./foo
+file_attr_ver1 --get $testdir ./foo | _filter_ver1_xflags ~da
+
+echo "VER0 binary, NULL AT_EMPTY_PATH, chattr, and xfs_io interop"
+file_attr --set --set-nodump $testdir ./foo
+file_attr --get $testdir ./foo | _filter_vfs_file_attributes ~da
+file_attr_ver1 --get --null-path $testdir/foo | _filter_ver1_xflags ~da | \
+	sed "s|$testdir/foo|TEST_FILE|"
+file_attr_ver1 --set --no-rmw --null-path --rw-mask 0 --xflags 0x10 $testdir/foo
+file_attr_ver1 --get --null-path $testdir/foo | _filter_ver1_xflags ~da | \
+	sed "s|$testdir/foo|TEST_FILE|"
+
+$CHATTR_PROG +d $testdir/foo
+file_attr --get $testdir ./foo | _filter_vfs_file_attributes ~da
+$XFS_IO_PROG -F -r -c "chattr -d" $testdir/foo
+file_attr --get $testdir ./foo | _filter_vfs_file_attributes ~da
+
+$CHATTR_PROG -a -d $testdir/foo
+
+echo "Read-only mount EROFS checks"
+_scratch_remount ro >>$seqres.full 2>&1 || _fail "remount ro failed"
+file_attr --get $testdir ./foo | _filter_vfs_file_attributes ~da
+file_attr --set --set-nodump $testdir ./foo
+file_attr_ver1 --set --no-rmw --rw-mask 0 --xflags 0 $testdir ./foo
+_scratch_remount rw >>$seqres.full 2>&1 || _fail "remount rw failed"
+
+_exit 0

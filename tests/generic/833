@@ -1,0 +1,238 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 833
+#
+# Test FILE_ATTR_SIZE_VER1 (--no-rmw masked updates) on overlayfs, verifying
+# overlay.protattr (IMMUTABLE/APPEND) preservation under unprivileged userns
+# masked updates, lower copy-up, and GET mask reporting.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl copyup perms
+
+_cleanup()
+{
+	cd /
+	if [ -n "$merge" ]; then
+		$CHATTR_PROG -ia "$merge"/imm "$merge"/app "$merge"/low_imm \
+			"$merge"/dir "$merge"/noatime "$merge"/.copyup_probe \
+			>>$seqres.full 2>&1
+		_unmount "$merge" 2>/dev/null
+	fi
+	if [ -n "$root" ]; then
+		$CHATTR_PROG -iaA "$root"/lower/low_imm "$root"/lower/noatime \
+			"$root"/lower/.copyup_probe \
+			"$root"/upper/imm "$root"/upper/app \
+			"$root"/upper/low_imm "$root"/upper/noatime \
+			"$root"/upper/dir >>$seqres.full 2>&1
+	fi
+	rm -f $tmp.*
+}
+
+. ./common/filter
+. ./common/attr
+
+_exclude_fs overlay
+_require_extra_fs overlay
+_require_scratch
+_require_userns
+_require_attrs trusted
+_require_test_program "file_attr_ver1"
+_require_file_attr
+$here/src/file_attr_ver1 --get --size 28 $TEST_DIR >/dev/null 2>&1 && \
+	_notrun "kernel does not support FILE_ATTR_SIZE_VER1"
+$here/src/file_attr_ver1 --get --size 28 $TEST_DIR >/dev/null 2>&1 && \
+	_notrun "kernel does not support FILE_ATTR_SIZE_VER1"
+_require_chattr i
+_require_chattr a
+_require_chattr d
+
+file_attr_ver1() {
+	$here/src/file_attr_ver1 "$@"
+}
+
+_filter_ver1_xflags() {
+	local regex="[$(echo "aACdeEfFnNpPrRsStvxXY9" | tr -d "${1#\~}")]"
+
+	awk "{ printf \"%s \", gensub(\"$regex\", \"-\", \"g\", \$1) } { print \$2 }"
+}
+
+mount_overlay()
+{
+	_mount -t overlay overlay "$merge" \
+		-o lowerdir="$lower",upperdir="$upper",workdir="$work"
+}
+
+cycle_overlay()
+{
+	_unmount "$merge" || _fail "failed to unmount overlay"
+	mount_overlay >>$seqres.full 2>&1 || _fail "failed to remount overlay"
+}
+
+in_userns()
+{
+	$here/src/nsexec -z -s -U -M "0 0 1" -G "0 0 1" "$@"
+}
+
+_scratch_mkfs >>$seqres.full 2>&1
+_scratch_mount
+_supports_filetype $SCRATCH_MNT || _notrun "overlayfs test requires d_type"
+
+root=$SCRATCH_MNT/ovl
+lower=$root/lower
+upper=$root/upper
+work=$root/work
+merge=$root/merge
+mkdir -p "$lower" "$upper" "$work" "$merge" || \
+	_fail "cannot create overlay directories"
+
+mount_overlay >>$seqres.full 2>&1 || \
+	_notrun "overlayfs mount unsupported on $FSTYP"
+
+touch "$merge/.probe"
+if ! $CHATTR_PROG +i "$merge/.probe" >>$seqres.full 2>&1; then
+	_unmount "$merge" 2>/dev/null
+	merge=
+	_notrun "overlayfs protattr unsupported on $FSTYP"
+fi
+$CHATTR_PROG -i "$merge/.probe" >>$seqres.full 2>&1
+rm -f "$merge/.probe"
+_unmount "$merge" || _fail "failed to unmount overlay"
+
+# Probe whether copying up a lower file with NODUMP/EA works on this base fs
+# (e.g. ntfs rejects copying its internal $LINUXFLAGS EA in ovl_copy_xattr).
+touch "$lower/.copyup_probe"
+$CHATTR_PROG +d "$lower/.copyup_probe" >>$seqres.full 2>&1
+mount_overlay >>$seqres.full 2>&1 || _fail "failed to mount overlay"
+has_lower_copyup=0
+if { echo "ok" >> "$merge/.copyup_probe"; } 2>>$seqres.full; then
+	has_lower_copyup=1
+fi
+_unmount "$merge" || _fail "failed to unmount overlay"
+$CHATTR_PROG -d "$lower/.copyup_probe" >>$seqres.full 2>&1
+rm -rf "$upper/.copyup_probe" "$lower/.copyup_probe"
+
+has_noatime=0
+if [ "$has_lower_copyup" -eq 1 ]; then
+	echo "low" > "$lower/low_imm"
+	$CHATTR_PROG +i "$lower/low_imm"
+
+	touch "$lower/noatime"
+	if $CHATTR_PROG +A "$lower/noatime" >>$seqres.full 2>&1 && \
+	   file_attr_ver1 --get "$lower" ./noatime | awk '{print $1}' | grep -q 'A'; then
+		has_noatime=1
+	else
+		rm -f "$lower/noatime"
+	fi
+fi
+
+mount_overlay >>$seqres.full 2>&1 || _fail "failed to mount overlay"
+
+echo "data" > "$merge/imm"
+$CHATTR_PROG +i "$merge/imm"
+echo "line1" > "$merge/app"
+$CHATTR_PROG +a "$merge/app"
+mkdir "$merge/dir"
+$CHATTR_PROG +i "$merge/dir"
+
+masks=$(file_attr_ver1 --get --print-masks "$merge" ./imm)
+echo "$masks" >>$seqres.full
+echo "$masks" | awk -v fstyp="$FSTYP" '
+{
+	for (i = 1; i <= NF; i++) {
+		if ($i ~ /^rw=/)
+			rw = strtonum(substr($i, 4))
+		else if ($i ~ /^ro=/)
+			ro = strtonum(substr($i, 4))
+	}
+	if (and(rw, ro) != 0)
+		exit 1
+	if (rw != 0 || ro != 0) {
+		if (and(rw, 0x98) != 0x98)
+			exit 2
+	} else if (fstyp == "ntfs") {
+		exit 3
+	}
+}
+' || _fail "unexpected VER1 masks through overlay: $masks"
+echo "VER1 overlay GET masks sane"
+
+echo "Unprivileged userns masked NODUMP preserves IMMUTABLE/APPEND"
+in_userns $here/src/file_attr_ver1 --set --no-rmw --rw-mask 0x80 --xflags 0x80 \
+	"$merge" ./imm || _fail "userns VER1 NODUMP on imm failed"
+file_attr_ver1 --get "$merge" ./imm | _filter_ver1_xflags ~iad
+$XFS_IO_PROG -c "pwrite -S 0x61 0 4" "$merge/imm" >>$seqres.full 2>&1 && \
+	_fail "IMMUTABLE cleared after userns VER1 NODUMP set"
+
+in_userns $here/src/file_attr_ver1 --set --no-rmw --rw-mask 0x8 --xflags 0 \
+	"$merge" ./imm
+
+in_userns $here/src/file_attr_ver1 --set --no-rmw --rw-mask 0x80 --xflags 0x80 \
+	"$merge" ./app || _fail "userns VER1 NODUMP on app failed"
+file_attr_ver1 --get "$merge" ./app | _filter_ver1_xflags ~iad
+$XFS_IO_PROG -c "truncate 0" "$merge/app" >>$seqres.full 2>&1 && \
+	_fail "APPEND cleared after userns VER1 NODUMP set"
+
+in_userns $here/src/file_attr_ver1 --set --no-rmw --rw-mask 0x10 --xflags 0 \
+	"$merge" ./app
+
+cycle_overlay
+
+echo "VER1 protattr persistence after remount"
+file_attr_ver1 --get "$merge" ./imm | _filter_ver1_xflags ~iad
+file_attr_ver1 --get "$merge" ./app | _filter_ver1_xflags ~iad
+$XFS_IO_PROG -c "pwrite -S 0x61 0 4" "$merge/imm" >>$seqres.full 2>&1 && \
+	_fail "IMMUTABLE lost after remount"
+$XFS_IO_PROG -c "truncate 0" "$merge/app" >>$seqres.full 2>&1 && \
+	_fail "APPEND lost after remount"
+
+in_userns $here/src/file_attr_ver1 --set --no-rmw --rw-mask 0x80 --xflags 0 \
+	"$merge" ./imm || _fail "userns VER1 clear NODUMP on imm failed"
+file_attr_ver1 --get "$merge" ./imm | _filter_ver1_xflags ~iad
+$XFS_IO_PROG -c "pwrite -S 0x61 0 4" "$merge/imm" >>$seqres.full 2>&1 && \
+	_fail "IMMUTABLE cleared after userns VER1 NODUMP clear"
+
+if [ "$has_lower_copyup" -eq 1 ]; then
+	in_userns $here/src/file_attr_ver1 --set --no-rmw --rw-mask 0x80 --xflags 0x80 \
+		"$merge" ./low_imm || _fail "VER1 NODUMP copy-up on low_imm failed"
+	file_attr_ver1 --get "$merge" ./low_imm | awk '{print $1}' | \
+		grep -q '^--i---d' || _fail "low_imm missing i/d after VER1 copy-up"
+	$LSATTR_PROG "$upper/low_imm" | awk '{print $1}' | grep -q 'i' && \
+		_fail "IMMUTABLE leaked to upper during VER1 copy-up"
+
+	cycle_overlay
+	file_attr_ver1 --get "$merge" ./low_imm | awk '{print $1}' | \
+		grep -q '^--i---d' || _fail "low_imm lost i/d after remount"
+	$XFS_IO_PROG -c "pwrite -S 0x61 0 4" "$merge/low_imm" >>$seqres.full 2>&1 && \
+		_fail "low_imm writable after remount"
+
+	if [ "$has_noatime" -eq 1 ]; then
+		echo "upper" >> "$merge/noatime" || _fail "copy-up write on noatime failed"
+		file_attr_ver1 --set --no-rmw --rw-mask 0x80 --xflags 0x80 \
+			"$merge" ./noatime || _fail "VER1 NODUMP on noatime failed"
+		cycle_overlay
+		file_attr_ver1 --get "$merge" ./noatime | awk '{print $1}' | \
+			grep -q 'A.*d' || _fail "NOATIME/NODUMP lost after VER1 copy-up"
+	fi
+fi
+
+echo "VER1 directory masked NODUMP and ro casefold rejection"
+file_attr_ver1 --set --no-rmw --rw-mask 0x80 --xflags 0x80 \
+	"$merge" ./dir || _fail "VER1 NODUMP on immutable dir failed"
+file_attr_ver1 --get "$merge" ./dir | _filter_ver1_xflags ~iad
+touch "$merge/dir/child" >>$seqres.full 2>&1 && \
+	_fail "create succeeded in immutable overlay dir after VER1 NODUMP"
+
+file_attr_ver1 --set --no-rmw --rw-mask 0x40000 --xflags 0x40000 \
+	"$merge" ./dir
+
+$CHATTR_PROG -i -d "$merge/imm" "$merge/low_imm" "$merge/dir" >>$seqres.full 2>&1
+$CHATTR_PROG -a -d "$merge/app" >>$seqres.full 2>&1
+$CHATTR_PROG -d "$merge/noatime" >>$seqres.full 2>&1
+_unmount "$merge" || _fail "failed to unmount overlay"
+$CHATTR_PROG -i "$lower/low_imm" >>$seqres.full 2>&1
+$CHATTR_PROG -A "$lower/noatime" >>$seqres.full 2>&1
+merge=
+
+_exit 0

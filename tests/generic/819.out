@@ -1,0 +1,10 @@
+QA output created by 819
+Initial CASEFOLD reporting
+-----------------F----- ./cfdir
+Toggle NODUMP preserves CASEFOLD across legacy APIs
+------d----------F----- ./cfdir
+-----------------F----- ./cfdir
+------d----------F----- ./cfdir
+------d----------F----- ./cfdir
+-----------------F----- ./cfdir
+------d---------------- ./plain_dir

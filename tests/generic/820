@@ -1,0 +1,89 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 820
+#
+# Test upstream FS_COMPR_FL and FS_NOCOMP_FL preservation across VER0
+# file_attr, recompiled VER0 (rw_mask=0), xfs_io, and chattr.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl compress
+
+. ./common/filter
+
+_require_scratch
+_require_test_program "file_attr"
+_require_test_program "file_attr_ver1"
+_require_file_attr
+_require_command "$CHATTR_PROG" chattr
+
+if [ "$FSTYP" = "f2fs" ]; then
+	_scratch_mkfs "-O extra_attr,compression" >>$seqres.full 2>&1 || \
+		_notrun "f2fs compression mkfs unsupported"
+else
+	_scratch_mkfs >>$seqres.full 2>&1
+fi
+_scratch_mount
+
+file_attr() {
+	$here/src/file_attr "$@"
+}
+
+file_attr_ver1() {
+	$here/src/file_attr_ver1 "$@"
+}
+
+has_lsattr_flag() {
+	$LSATTR_PROG "$1" | awk '{print $1}' | grep -q "$2" || \
+		_fail "lsattr flag $2 lost on $1"
+}
+
+compfile=$SCRATCH_MNT/comp_file
+touch $compfile
+$CHATTR_PROG +c $compfile >>$seqres.full 2>&1 || \
+	_notrun "chattr +c not supported on $FSTYP"
+$LSATTR_PROG $compfile | awk '{print $1}' | grep -q 'c' || \
+	_notrun "FS_COMPR_FL not supported on $FSTYP"
+_pwrite_byte 0xcd 0 65536 $compfile > /dev/null
+sync
+
+echo "Toggle NODUMP preserves COMPR across legacy APIs"
+file_attr --set --set-nodump $SCRATCH_MNT ./comp_file
+file_attr --get $SCRATCH_MNT ./comp_file | _filter_vfs_file_attributes ~d
+has_lsattr_flag $compfile c
+
+$XFS_IO_PROG -F -r -c "chattr -d" $compfile
+file_attr --get $SCRATCH_MNT ./comp_file | _filter_vfs_file_attributes ~d
+has_lsattr_flag $compfile c
+
+file_attr_ver1 --set --set-nodump --rw-mask 0 $SCRATCH_MNT ./comp_file
+file_attr --get $SCRATCH_MNT ./comp_file | _filter_vfs_file_attributes ~d
+has_lsattr_flag $compfile c
+
+$CHATTR_PROG -d $compfile
+file_attr --get $SCRATCH_MNT ./comp_file | _filter_vfs_file_attributes ~d
+has_lsattr_flag $compfile c
+
+file_attr_ver1 --set --no-rmw --rw-mask 0 --xflags 0x80 $SCRATCH_MNT ./comp_file
+file_attr --get $SCRATCH_MNT ./comp_file | _filter_vfs_file_attributes ~d
+has_lsattr_flag $compfile c
+
+nocompfile=$SCRATCH_MNT/nocomp_file
+touch $nocompfile
+if $CHATTR_PROG +m $nocompfile >>$seqres.full 2>&1 && \
+   $LSATTR_PROG $nocompfile | awk '{print $1}' | grep -q 'm'; then
+	_pwrite_byte 0xcd 0 65536 $nocompfile > /dev/null
+	sync
+	file_attr --set --set-nodump $SCRATCH_MNT ./nocomp_file
+	$XFS_IO_PROG -F -r -c "chattr -d" $nocompfile
+	file_attr_ver1 --set --set-nodump --rw-mask 0 $SCRATCH_MNT ./nocomp_file
+	file_attr_ver1 --set --no-rmw --rw-mask 0 --xflags 0x80 \
+		$SCRATCH_MNT ./nocomp_file
+	$CHATTR_PROG -d $nocompfile
+	has_lsattr_flag $nocompfile m
+	$LSATTR_PROG $nocompfile | awk '{print $1}' | grep -q 'c' && \
+		_fail "FS_COMPR_FL set alongside FS_NOCOMP_FL on $nocompfile"
+fi
+
+_exit 0

@@ -1,0 +1,75 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 830
+#
+# Test upstream mount-wide casefold (-o nocase, e.g. ntfs) preservation and
+# unsupported legacy ioctl flag rejection without clobbering existing flags.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl casefold
+
+. ./common/filter
+
+_require_scratch
+_require_test_program "file_attr"
+_require_test_program "file_attr_ver1"
+_require_file_attr
+_require_chattr d
+_require_xfs_io_command "chattr" "d"
+
+_scratch_mkfs >>$seqres.full 2>&1
+_try_scratch_mount -o nocase >>$seqres.full 2>&1 || \
+	_notrun "$FSTYP -o nocase not supported"
+
+file_attr() {
+	$here/src/file_attr "$@"
+}
+
+file_attr_ver1() {
+	$here/src/file_attr_ver1 "$@"
+}
+
+_filter_ver1_xflags() {
+	local regex="[$(echo "aACdeEfFnNpPrRsStvxXY9" | tr -d "${1#\~}")]"
+
+	awk "{ printf \"%s \", gensub(\"$regex\", \"-\", \"g\", \$1) } { print \$2 }"
+}
+
+testdir=$SCRATCH_MNT/dir
+mkdir $testdir
+touch $testdir/foo
+
+file_attr_ver1 --get $testdir ./foo | awk '{print $1}' | grep -q 'F' || \
+	_notrun "$FSTYP -o nocase does not report FS_XFLAG_CASEFOLD"
+
+echo "Mount-wide CASEFOLD preservation across legacy APIs"
+file_attr_ver1 --get $testdir ./foo | _filter_ver1_xflags ~dF
+
+$CHATTR_PROG +d $testdir/foo
+file_attr_ver1 --get $testdir ./foo | _filter_ver1_xflags ~dF
+
+for flag in +C +c +s; do
+	if $CHATTR_PROG $flag $testdir/foo >>$seqres.full 2>&1; then
+		_fail "unsupported chattr $flag unexpectedly succeeded"
+	fi
+done
+file_attr_ver1 --get $testdir ./foo | _filter_ver1_xflags ~dF
+
+$XFS_IO_PROG -F -r -c "chattr -d" $testdir/foo
+file_attr_ver1 --get $testdir ./foo | _filter_ver1_xflags ~dF
+
+file_attr --set --set-nodump $testdir ./foo
+file_attr_ver1 --get $testdir ./foo | _filter_ver1_xflags ~dF
+
+file_attr_ver1 --set --rw-mask 0 --xflags 0 $testdir ./foo
+file_attr_ver1 --get $testdir ./foo | _filter_ver1_xflags ~dF
+
+file_attr_ver1 --set --set-nodump --rw-mask 0 $testdir ./foo
+file_attr_ver1 --get $testdir ./foo | _filter_ver1_xflags ~dF
+
+file_attr_ver1 --set --no-rmw --rw-mask 0 --xflags 0 $testdir ./foo
+file_attr_ver1 --get $testdir ./foo | _filter_ver1_xflags ~dF
+
+_exit 0

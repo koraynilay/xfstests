@@ -1,0 +1,9 @@
+QA output created by 824
+----------------v------ ./verity_file
+VER1 reject rw_mask=FS_XFLAG_VERITY
+Can not set fsxattr on ./verity_file: Operation not supported
+Can not set fsxattr on ./verity_file: Operation not supported
+VER1 --no-rmw NODUMP toggle preserves VERITY
+------d---------v------ ./verity_file
+----------------v------ ./verity_file
+------d---------------- ./plain_file

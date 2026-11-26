@@ -1,0 +1,129 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 822
+#
+# Test FILE_ATTR_SIZE_VER1 file_getattr()/file_setattr() mask semantics,
+# struct size validation, error handling, and --no-rmw updates.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl
+
+. ./common/filter
+
+_require_scratch
+_require_test_program "file_attr_ver1"
+_require_file_attr
+$here/src/file_attr_ver1 --get --size 28 $TEST_DIR >/dev/null 2>&1 && \
+	_notrun "kernel does not support FILE_ATTR_SIZE_VER1"
+_require_chattr a
+_require_chattr d
+
+_scratch_mkfs >>$seqres.full 2>&1
+_scratch_mount
+
+file_attr_ver1() {
+	$here/src/file_attr_ver1 "$@"
+}
+
+_filter_ver1_xflags() {
+	local regex="[$(echo "aACdeEfFnNpPrRsStvxXY9" | tr -d "${1#\~}")]"
+
+	awk "{ printf \"%s \", gensub(\"$regex\", \"-\", \"g\", \$1) } { print \$2 }"
+}
+
+testdir=$SCRATCH_MNT/dir
+mkdir $testdir
+touch $testdir/foo
+
+echo "VER1 struct size and nonzero tail checks"
+file_attr_ver1 --get --size 28 $testdir ./foo
+file_attr_ver1 --get --size 32 $testdir ./foo
+file_attr_ver1 --get --size 39 $testdir ./foo
+file_attr_ver1 --set --no-rmw --size 25 --rw-mask 0x80 --xflags 0 $testdir ./foo
+file_attr_ver1 --set --no-rmw --size 28 --rw-mask 0 --xflags 0 $testdir ./foo
+file_attr_ver1 --set --no-rmw --size 32 --rw-mask 0x80 --xflags 0 $testdir ./foo
+file_attr_ver1 --set --no-rmw --size 39 --rw-mask 0 --xflags 0 $testdir ./foo
+file_attr_ver1 --get --size 48 $testdir ./foo | _filter_ver1_xflags ~da
+file_attr_ver1 --set --no-rmw --size 48 --nonzero-tail --rw-mask 0x80 \
+	--xflags 0x80 $testdir ./foo
+
+file_attr_ver1 --get --size 24 --print-masks $testdir ./foo | \
+	awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^(rw|ro)=/) printf "%s ", $i; print "" }' | \
+	sed 's/ $//'
+
+echo "VER1 unknown and read-only rw_mask checks"
+file_attr_ver1 --set --no-rmw --rw-mask 0x08000000 --xflags 0x08000000 \
+	$testdir ./foo
+file_attr_ver1 --set --no-rmw --rw-mask 0x1000000000000000 \
+	--xflags 0x1000000000000000 $testdir ./foo
+for bit in 0x2 0x20000 0x40000 0x80000 0x200000 0x400000 0x80000000; do
+	file_attr_ver1 --set --no-rmw --rw-mask $bit --xflags $bit \
+		$testdir ./foo
+done
+
+masks=$(file_attr_ver1 --get --print-masks $testdir ./foo)
+echo "$masks" >>$seqres.full
+echo "$masks" | awk -v fstyp="$FSTYP" '
+{
+	for (i = 1; i <= NF; i++) {
+		if ($i ~ /^rw=/)
+			rw = strtonum(substr($i, 4))
+		else if ($i ~ /^ro=/)
+			ro = strtonum(substr($i, 4))
+	}
+	if (and(rw, ro) != 0)
+		exit 1
+	if (and(rw, 0x806e0002) != 0)
+		exit 2
+	if (rw != 0 || ro != 0) {
+		if (and(rw, 0x90) != 0x90)
+			exit 3
+	} else if (fstyp == "ntfs") {
+		exit 4
+	}
+}
+' || _fail "unexpected VER1 masks: $masks"
+echo "GET masks sane"
+
+echo "VER1 --no-rmw masked set, clear, clamping, and --null-path"
+file_attr_ver1 --set --no-rmw --rw-mask 0x90 --xflags 0x90 $testdir ./foo
+file_attr_ver1 --get $testdir ./foo | _filter_ver1_xflags ~da
+
+file_attr_ver1 --set --no-rmw --rw-mask 0x80 --ro-mask 0x80000002 \
+	--xflags 0x20000 $testdir ./foo
+file_attr_ver1 --get $testdir ./foo | _filter_ver1_xflags ~da
+
+file_attr_ver1 --set --no-rmw --null-path --rw-mask 0x80 \
+	--ro-mask 0xffffffffffffffff --xflags 0x80080 $testdir/foo
+file_attr_ver1 --get --null-path $testdir/foo | _filter_ver1_xflags ~da | \
+	sed "s|$testdir/foo|TEST_FILE|"
+
+file_attr_ver1 --set --no-rmw --rw-mask 0x90 --xflags 0 $testdir ./foo
+file_attr_ver1 --get $testdir ./foo | _filter_ver1_xflags ~da
+
+file_attr_ver1 --set --no-rmw --rw-mask 0x80 --ro-mask 0x80 \
+	--xflags 0x660080 $testdir ./foo
+file_attr_ver1 --get $testdir ./foo | _filter_ver1_xflags ~davFRY
+
+_scratch_remount ro >>$seqres.full 2>&1 || _fail "remount ro failed"
+file_attr_ver1 --set --no-rmw --rw-mask 0x80 --xflags 0 $testdir ./foo
+_scratch_remount rw >>$seqres.full 2>&1 || _fail "remount rw failed"
+
+file_attr_ver1 --set --no-rmw --rw-mask 0x80 --xflags 0 $testdir ./foo
+
+echo "AT_FILE_ATTR_MASKS validation and rw_mask=0 no-op checks"
+file_attr_ver1 --get --masks --size 24 $testdir ./foo
+file_attr_ver1 --set --no-rmw --masks --size 24 --rw-mask 0 --xflags 0 $testdir ./foo
+file_attr_ver1 --set --no-rmw --no-masks --rw-mask 0x80 --xflags 0x80 $testdir ./foo
+file_attr_ver1 --set --no-rmw --no-masks --ro-mask 0x80 --xflags 0 $testdir ./foo
+file_attr_ver1 --get --no-masks --print-masks $testdir ./foo | \
+	awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^(rw|ro)=/) printf "%s ", $i; print "" }' | \
+	sed 's/ $//'
+file_attr_ver1 --set --no-rmw --rw-mask 0x80 --xflags 0x80 $testdir ./foo
+file_attr_ver1 --set --no-rmw --masks --rw-mask 0 --xflags 0 $testdir ./foo
+file_attr_ver1 --get $testdir ./foo | _filter_ver1_xflags ~da
+file_attr_ver1 --set --no-rmw --rw-mask 0x80 --xflags 0 $testdir ./foo
+
+_exit 0

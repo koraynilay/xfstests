@@ -66,7 +66,7 @@ ifeq ($(HAVE_FALLOCATE), true)
 endif
 
 ifeq ($(HAVE_FILE_GETATTR), yes)
-    LINUX_TARGETS += file_attr
+    LINUX_TARGETS += file_attr file_attr_ver1
     LCFLAGS += -DHAVE_FILE_GETATTR
 endif
 

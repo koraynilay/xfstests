@@ -1,0 +1,70 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 819
+#
+# Test upstream FS_XFLAG_CASEFOLD preservation across VER0 file_attr,
+# recompiled VER0 (rw_mask=0), xfs_io, and chattr.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl casefold
+
+. ./common/filter
+. ./common/casefold
+
+_require_scratch_casefold
+_require_test_program "file_attr"
+_require_test_program "file_attr_ver1"
+_require_file_attr
+
+_scratch_mkfs_casefold >>$seqres.full 2>&1
+_scratch_mount_casefold
+
+file_attr() {
+	$here/src/file_attr "$@"
+}
+
+file_attr_ver1() {
+	$here/src/file_attr_ver1 "$@"
+}
+
+_filter_ver1_xflags() {
+	local regex="[$(echo "aACdeEfFnNpPrRsStvxXY9" | tr -d "${1#\~}")]"
+
+	awk "{ printf \"%s \", gensub(\"$regex\", \"-\", \"g\", \$1) } { print \$2 }"
+}
+
+cfdir=$SCRATCH_MNT/cfdir
+mkdir $cfdir
+_casefold_set_attr $cfdir
+
+echo "Initial CASEFOLD reporting"
+file_attr_ver1 --get $SCRATCH_MNT ./cfdir | _filter_ver1_xflags ~dF
+
+echo "Toggle NODUMP preserves CASEFOLD across legacy APIs"
+file_attr --set --set-nodump $SCRATCH_MNT ./cfdir
+file_attr_ver1 --get $SCRATCH_MNT ./cfdir | _filter_ver1_xflags ~dF
+
+file_attr_ver1 --set --rw-mask 0 --xflags 0x40000 $SCRATCH_MNT ./cfdir
+file_attr_ver1 --get $SCRATCH_MNT ./cfdir | _filter_ver1_xflags ~dF
+
+$XFS_IO_PROG -F -r -c "chattr +d" $cfdir
+file_attr_ver1 --get $SCRATCH_MNT ./cfdir | _filter_ver1_xflags ~dF
+$XFS_IO_PROG -F -r -c "chattr -d" $cfdir
+
+$CHATTR_PROG +d $cfdir
+file_attr_ver1 --get $SCRATCH_MNT ./cfdir | _filter_ver1_xflags ~dF
+$CHATTR_PROG -d $cfdir
+
+file_attr_ver1 --set --no-rmw --rw-mask 0 --xflags 0 $SCRATCH_MNT ./cfdir
+file_attr_ver1 --get $SCRATCH_MNT ./cfdir | _filter_ver1_xflags ~dF
+
+mkdir $SCRATCH_MNT/plain_dir
+file_attr_ver1 --set --no-rmw --rw-mask 0 --xflags 0x40080 \
+	$SCRATCH_MNT ./plain_dir
+file_attr_ver1 --get $SCRATCH_MNT ./plain_dir | _filter_ver1_xflags ~dF
+$LSATTR_PROG -d $SCRATCH_MNT/plain_dir | awk '{print $1}' | grep -q 'F' && \
+	_fail "CASEFOLD leaked onto plain_dir"
+
+_exit 0

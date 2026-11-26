@@ -1,0 +1,3 @@
+QA output created by 828
+Upstream CAP_LINUX_IMMUTABLE checks in non-init userns
+Can not set fsxattr on ./foo: Operation not permitted
