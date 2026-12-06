@@ -715,5 +715,10 @@ _filter_vfs_file_attributes()
 	__filter_file_attributes aACdeEfinpPrsStxX "$@"
 }
 
+_filter_fileattr_masks()
+{
+	sed 's/^rw=[^ ]* ro=[^ ]* //'
+}
+
 # make sure this script returns success
 /bin/true
