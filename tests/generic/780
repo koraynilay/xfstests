@@ -16,7 +16,6 @@ _begin_fstest quick
 # Modify as appropriate.
 _require_scratch
 _require_test_program "af_unix"
-_require_test_program "file_attr"
 _require_symlinks
 _require_mknod
 _require_file_attr
