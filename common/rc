@@ -6315,6 +6315,8 @@ __require_fio_version() {
 # regular files
 _require_file_attr()
 {
+	_require_test_program "file_attr"
+
 	local test_file="$TEST_DIR/foo"
 	touch $test_file
 
@@ -6331,6 +6333,8 @@ _require_file_attr()
 # special files (chardev, fifo...)
 _require_file_attr_special()
 {
+	_require_test_program "file_attr"
+
 	local test_file="$TEST_DIR/fifo"
 	mkfifo $test_file
 
