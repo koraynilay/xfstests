@@ -1,0 +1,41 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 819
+#
+# Test that unmasked file_setattr(), VER0 file_setattr(), FS_IOC_SETFLAGS
+# and FS_IOC_FSSETXATTR preserve FS_XFLAG_CASEFOLD.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl casefold
+
+. ./common/casefold
+. ./common/fileattr
+
+_require_scratch_casefold
+_require_file_attr
+_require_file_attr_masks
+_require_chattr d
+_require_xfs_io_command "chattr" "d"
+
+_scratch_mkfs_casefold >>$seqres.full 2>&1
+_scratch_mount_casefold
+
+TEST_FILEATTR_NAME=cfdir
+TEST_FILE=$SCRATCH_MNT/$TEST_FILEATTR_NAME
+mkdir $TEST_FILE
+_casefold_set_attr $TEST_FILE
+
+echo "unmasked sets preserve FS_XFLAG_CASEFOLD"
+flags=$((FS_XFLAG_CASEFOLD | FS_XFLAG_NODUMP))
+file_attr --set --set-nodump
+file_attr_ver1 --get --getflags $flags
+file_attr_ver1 --set --xflags $FS_XFLAG_CASEFOLD
+file_attr_ver1 --get --getflags $flags
+$CHATTR_PROG +d $TEST_FILE
+file_attr_ver1 --get --getflags $flags
+$XFS_IO_PROG -F -r -c "chattr -d" $TEST_FILE
+file_attr_ver1 --get --getflags $flags
+
+_exit 0

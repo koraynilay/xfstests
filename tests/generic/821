@@ -1,0 +1,48 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 821
+#
+# Test that unmasked file_setattr(), VER0 file_setattr(), FS_IOC_SETFLAGS
+# and FS_IOC_FSSETXATTR preserve FS_XFLAG_ENCRYPT.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl encrypt
+
+. ./common/encrypt
+. ./common/fileattr
+
+_require_scratch_encryption
+_require_file_attr
+_require_file_attr_masks
+_require_command "$KEYCTL_PROG" keyctl
+_require_chattr d
+_require_xfs_io_command "chattr" "d"
+
+_init_session_keyring
+
+_scratch_mkfs_encrypted >>$seqres.full 2>&1
+_scratch_mount
+
+FILEATTR_DIR=$SCRATCH_MNT/edir
+TEST_FILEATTR_NAME=enc_file
+edir=$FILEATTR_DIR
+TEST_FILE=$edir/$TEST_FILEATTR_NAME
+mkdir $edir
+keydesc=$(_generate_session_encryption_key)
+_set_encpolicy $edir $keydesc
+echo data > $TEST_FILE
+
+echo "unmasked sets preserve FS_XFLAG_ENCRYPT"
+flags=$((FS_XFLAG_ENCRYPT | FS_XFLAG_NODUMP))
+file_attr --set --set-nodump
+file_attr_ver1 --get --getflags $flags
+file_attr_ver1 --set --xflags $FS_XFLAG_ENCRYPT
+file_attr_ver1 --get --getflags $flags
+$CHATTR_PROG +d $TEST_FILE
+file_attr_ver1 --get --getflags $flags
+$XFS_IO_PROG -F -r -c "chattr -d" $TEST_FILE
+file_attr_ver1 --get --getflags $flags
+
+_exit 0

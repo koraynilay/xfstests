@@ -1,0 +1,5 @@
+QA output created by 818
+unmasked sets preserve FS_XFLAG_VERITY
+------d---------v------ ./verity_file
+----------------v------ ./verity_file
+------d---------v------ ./verity_file

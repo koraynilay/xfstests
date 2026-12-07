@@ -1,0 +1,59 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 817
+#
+# Test that VER0 file_setattr(), FS_IOC_SETFLAGS and FS_IOC_FSSETXATTR preserve
+# the project ID, unmasked file_setattr() updates it, and FS_XFLAG_PROJID is
+# only reported with AT_FILEATTR_MASKS.
+#
+. ./common/preamble
+_begin_fstest auto quick quota ioctl
+
+. ./common/fileattr
+
+_require_scratch
+_require_file_attr
+_require_file_attr_masks
+_require_xfs_io_command "chproj"
+_require_chattr d
+
+case "$FSTYP" in
+ext4)
+	_scratch_mkfs "-O project" >>$seqres.full 2>&1 || \
+		_notrun "ext4 -O project unsupported"
+	;;
+f2fs)
+	_scratch_mkfs "-O extra_attr,project_quota" >>$seqres.full 2>&1 || \
+		_notrun "f2fs project_quota unsupported"
+	;;
+*)
+	_scratch_mkfs >>$seqres.full 2>&1
+	;;
+esac
+_scratch_mount
+
+TEST_FILEATTR_NAME=foo
+TEST_FILE=$SCRATCH_MNT/$TEST_FILEATTR_NAME
+
+touch $TEST_FILE
+$XFS_IO_PROG -c "chproj 420" $TEST_FILE >>$seqres.full 2>&1 || \
+	_notrun "$FSTYP does not support project IDs"
+
+echo "unmasked sets preserve projid"
+file_attr --set --set-nodump
+$CHATTR_PROG -d $TEST_FILE
+$XFS_IO_PROG -F -r -c "chattr +d" $TEST_FILE
+$XFS_IO_PROG -r -c "lsproj" $TEST_FILE
+
+echo "unmasked set changes projid"
+file_attr_ver1 --set --xflags $FS_XFLAG_NODUMP --projid 69
+$XFS_IO_PROG -r -c "lsproj" $TEST_FILE
+
+echo "FS_XFLAG_PROJID only reported with AT_FILEATTR_MASKS"
+flags=$((FS_XFLAG_PROJID | FS_XFLAG_NODUMP))
+file_attr_ver1 --get --verbose --getflags $flags
+file_attr_ver1 --get --verbose --masks --getflags $flags
+
+_exit 0

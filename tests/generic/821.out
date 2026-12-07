@@ -1,0 +1,6 @@
+QA output created by 821
+unmasked sets preserve FS_XFLAG_ENCRYPT
+------d--------------Y- ./enc_file
+---------------------Y- ./enc_file
+------d--------------Y- ./enc_file
+---------------------Y- ./enc_file
