@@ -1,0 +1,4 @@
+QA output created by 834
+overlayfs rejects setting FS_XFLAG_CASEFOLD
+file_setattr: Operation not supported
+----------------------- ./cfdir

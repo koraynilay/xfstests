@@ -1,0 +1,10 @@
+QA output created by 833
+masked NODUMP in non-init userns preserves IMMUTABLE/APPEND
+file_setattr: Operation not permitted
+--i---d---------------- ./imm
+---a--d---------------- ./app
+after overlayfs remount
+--i---d---------------- ./imm
+---a--d---------------- ./app
+--i-------------------- ./imm
+---a------------------- ./app

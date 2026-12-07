@@ -1,0 +1,80 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 835
+#
+# Test that write-triggered overlayfs copy-up from an unmasked ext4 lower
+# preserves NOATIME and rejects or preserves SYNC rather than silently
+# dropping it on a $FSTYP upper.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl copyup
+
+. ./common/fileattr
+
+_cleanup()
+{
+	cd /
+	[ -n "$merge" ] && _unmount $merge 2>/dev/null
+	[ -n "$lower" ] && _unmount $lower 2>/dev/null
+	rm -f $tmp.*
+}
+
+_exclude_fs overlay
+_require_extra_fs overlay
+_require_extra_fs ext4
+_require_scratch
+_require_file_attr
+_require_file_attr_masks
+_require_command "$MKFS_EXT4_PROG" mkfs.ext4
+_require_command "$CHATTR_PROG" chattr
+
+_scratch_mkfs >>$seqres.full 2>&1
+_scratch_mount
+_supports_filetype $SCRATCH_MNT || _notrun "overlayfs test requires d_type"
+
+file_attr_ver1() {
+	$here/src/file_attr_ver1 "$@"
+}
+
+lower=$SCRATCH_MNT/lower
+upper=$SCRATCH_MNT/upper
+work=$SCRATCH_MNT/work
+merge=$SCRATCH_MNT/merge
+lower_img=$SCRATCH_MNT/lower.img
+mkdir -p $lower $upper $work $merge
+
+touch $upper/.probe
+$CHATTR_PROG +A $upper/.probe >>$seqres.full 2>&1 || \
+	_notrun "$FSTYP upper does not support chattr +A"
+upper_has_sync=0
+$CHATTR_PROG +S $upper/.probe >>$seqres.full 2>&1 && upper_has_sync=1
+rm -f $upper/.probe
+
+truncate -s 64M $lower_img
+$MKFS_EXT4_PROG -F -q $lower_img >>$seqres.full 2>&1 || _notrun "mkfs.ext4 failed"
+_mount -o loop $lower_img $lower >>$seqres.full 2>&1 || \
+	_notrun "loop mount of ext4 lower failed"
+
+echo noatime > $lower/noatime
+$CHATTR_PROG +A $lower/noatime
+echo sync > $lower/sync
+$CHATTR_PROG +S $lower/sync
+
+_mount -t overlay overlay $merge -o lowerdir=$lower,upperdir=$upper,workdir=$work \
+	>>$seqres.full 2>&1 || _notrun "overlayfs mount unsupported on $FSTYP"
+
+echo "write copy-up preserves lower flags"
+echo copyup >> $merge/noatime
+file_attr_ver1 --get --getflags $((FS_XFLAG_SYNC | FS_XFLAG_NOATIME)) $merge ./noatime
+if [ $upper_has_sync -eq 1 ]; then
+	echo copyup >> $merge/sync
+	file_attr_ver1 --get --getflags $FS_XFLAG_SYNC $merge ./sync | grep -q 's' || \
+		_fail "SYNC lost on copy-up"
+else
+	{ echo copyup >> $merge/sync; } 2>>$seqres.full && \
+		_fail "SYNC silently dropped on copy-up"
+fi
+
+_exit 0
