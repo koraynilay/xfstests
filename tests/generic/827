@@ -1,0 +1,53 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 827
+#
+# Test that FS_XFLAG_ENCRYPT is preserved across masked file_setattr() and
+# rejected in fa_xflags_rw_mask when absent from the filesystem's rw_mask.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl encrypt
+
+. ./common/encrypt
+. ./common/fileattr
+
+_require_scratch_encryption
+_require_file_attr
+_require_file_attr_masks
+_require_command "$KEYCTL_PROG" keyctl
+
+_init_session_keyring
+
+_scratch_mkfs_encrypted >>$seqres.full 2>&1
+_scratch_mount
+
+FILEATTR_DIR=$SCRATCH_MNT/edir
+edir=$FILEATTR_DIR
+TEST_FILEATTR_NAME=enc_file
+TEST_FILE=$edir/$TEST_FILEATTR_NAME
+mkdir $edir
+keydesc=$(_generate_session_encryption_key)
+_set_encpolicy $edir $keydesc
+echo data > $TEST_FILE
+
+echo "masked requests on FS_XFLAG_ENCRYPT"
+flags=$((FS_XFLAG_ENCRYPT | FS_XFLAG_NODUMP))
+_file_attr_ver1 --get --masks --getflags $FS_XFLAG_ENCRYPT
+_get_fileattr_masks
+if [ $((rw & FS_XFLAG_ENCRYPT)) -eq 0 ]; then
+	# Reject clearing ENCRYPT only when absent from rw_mask.
+
+	err=$(_file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_ENCRYPT --xflags 0 2>&1) && \
+		_fail "unexpectedly cleared ENCRYPT when absent from rw_mask"
+
+	echo "$err" | grep -q "Operation not supported" || \
+		_fail "unexpected error clearing ENCRYPT: $err"
+fi
+_file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_NODUMP --xflags $flags
+_file_attr_ver1 --get --masks --getflags $flags
+_file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_NODUMP --xflags 0
+_file_attr_ver1 --get --masks --getflags $flags
+
+_exit 0

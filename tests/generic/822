@@ -1,0 +1,64 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 822
+#
+# Test AT_FILEATTR_MASKS file_setattr() validation, GET mask sanity and masked
+# set/clear.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl
+
+. ./common/fileattr
+
+_require_scratch
+_require_file_attr
+_require_file_attr_masks
+
+_scratch_mkfs >>$seqres.full 2>&1
+_scratch_mount
+
+TEST_FILEATTR_NAME=foo
+TEST_FILE=$SCRATCH_MNT/$TEST_FILEATTR_NAME
+touch $TEST_FILE
+unknown_flag=0x8000000
+
+echo "invalid masked requests"
+_file_attr_ver1 --set --masks --xflags $FS_XFLAG_NODUMP
+_file_attr_ver1 --set --masks --rw-mask $unknown_flag --xflags $unknown_flag
+_file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_NODUMP --xflags $unknown_flag
+
+echo "read-only xflags in rw mask"
+for flag in $FS_XFLAG_PREALLOC $FS_XFLAG_HASATTR $FS_XFLAG_VERITY \
+	    $FS_XFLAG_CASEFOLD $FS_XFLAG_CASENONPRESERVING $FS_XFLAG_ENCRYPT; do
+	_file_attr_ver1 --set --masks --rw-mask $flag --xflags $flag
+done
+
+echo "masked get"
+_get_fileattr_masks
+if [ $((rw & ro)) -ne 0 ]; then
+	echo "rw and ro masks overlap: rw=$rw ro=$ro"
+fi
+# Unlike the flags above (always read-only on regular files), COMPR may be
+# writable via rw_mask on mask-aware filesystems.
+if [ $((rw & FS_XFLAG_COMPR)) -eq 0 ]; then
+	err=$(_file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_COMPR \
+		--xflags $FS_XFLAG_COMPR 2>&1) && \
+		_fail "unexpectedly set COMPR when absent from rw_mask"
+	echo "$err" | grep -q "Operation not supported" || \
+		_fail "unexpected error setting COMPR: $err"
+fi
+
+echo "masked set and clear"
+flags=$((FS_XFLAG_APPEND | FS_XFLAG_NODUMP))
+_file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_NODUMP --xflags $flags
+_file_attr_ver1 --get --getflags $flags
+_file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_APPEND --xflags $FS_XFLAG_APPEND
+_file_attr_ver1 --get --getflags $flags
+_file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_NODUMP --xflags 0 --ro-mask 0xffffffffffffffff
+_file_attr_ver1 --get --getflags $flags
+_file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_APPEND --xflags 0
+_file_attr_ver1 --get --getflags $flags
+
+_exit 0

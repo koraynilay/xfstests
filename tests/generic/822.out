@@ -1,0 +1,18 @@
+QA output created by 822
+invalid masked requests
+file_setattr: Invalid argument
+file_setattr: Invalid argument
+file_setattr: Invalid argument
+read-only xflags in rw mask
+file_setattr: Operation not supported
+file_setattr: Operation not supported
+file_setattr: Operation not supported
+file_setattr: Operation not supported
+file_setattr: Operation not supported
+file_setattr: Operation not supported
+masked get
+masked set and clear
+------d---------------- ./foo
+---a--d---------------- ./foo
+---a------------------- ./foo
+----------------------- ./foo

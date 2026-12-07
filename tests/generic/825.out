@@ -1,0 +1,5 @@
+QA output created by 825
+masked requests on FS_XFLAG_CASEFOLD
+-----------------F----- ./cfdir
+------d----------F----- ./cfdir
+-----------------F----- ./cfdir
