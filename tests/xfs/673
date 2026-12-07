@@ -1,0 +1,94 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 673
+#
+# Test AT_FILEATTR_MASKS XFS extsize, extszinherit and cowextsize: set,
+# preserve, clear (requires zero value) and wrong-type rejection.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl
+
+. ./common/filter
+. ./common/fileattr
+
+_require_scratch
+_require_file_attr
+_require_file_attr_masks
+_require_xfs_io_command "extsize"
+
+_scratch_mkfs >>$seqres.full 2>&1
+_scratch_mount
+_xfs_force_bdev data $SCRATCH_MNT
+
+blksz=$(_get_block_size $SCRATCH_MNT)
+hint=$((blksz * 4))
+hint2=$((blksz * 8))
+
+filter_hint()
+{
+	sed "s/\b$hint\b/HINT/"
+}
+
+filter_masks_hint()
+{
+	_filter_fileattr_masks | filter_hint
+}
+
+dir=$SCRATCH_MNT/dir
+FILEATTR_DIR=$dir
+TEST_FILEATTR_NAME=foo
+mkdir $dir
+touch $dir/foo
+
+echo "masked regular file extsize"
+flags=$((FS_XFLAG_EXTSIZE | FS_XFLAG_NODUMP))
+_file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_EXTSIZE --xflags $FS_XFLAG_EXTSIZE --extsize $hint
+_file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_NODUMP --xflags $FS_XFLAG_NODUMP --extsize $hint2
+_file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_EXTSZINHERIT --xflags 0 --extsize 0
+_file_attr_ver1 --get --verbose --masks --getflags $flags | filter_masks_hint
+$XFS_IO_PROG -F -r -c "extsize" $dir/foo | _filter_scratch | filter_hint
+
+_file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_EXTSIZE --xflags 0 --extsize $hint2
+_file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_EXTSIZE --xflags 0 --extsize 0
+_file_attr_ver1 --get --verbose --masks --getflags $flags | _filter_fileattr_masks
+$XFS_IO_PROG -F -r -c "extsize" $dir/foo | _filter_scratch
+
+echo "wrong-type EXTSZINHERIT/EXTSIZE rejection"
+_file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_EXTSZINHERIT --xflags $FS_XFLAG_EXTSZINHERIT --extsize $hint
+FILEATTR_DIR=$SCRATCH_MNT
+TEST_FILEATTR_NAME=dir
+_file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_EXTSIZE --xflags $FS_XFLAG_EXTSIZE --extsize $hint
+
+echo "masked directory extszinherit"
+dflags=$((FS_XFLAG_EXTSZINHERIT | FS_XFLAG_NODUMP))
+_file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_EXTSZINHERIT --xflags $FS_XFLAG_EXTSZINHERIT --extsize $hint
+_file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_EXTSIZE --xflags 0 --extsize 0
+_file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_NODUMP --xflags $FS_XFLAG_NODUMP --extsize $hint2
+_file_attr_ver1 --get --verbose --masks --getflags $dflags | filter_masks_hint
+$XFS_IO_PROG -F -r -c "extsize" $dir | _filter_scratch | filter_hint
+
+_file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_EXTSZINHERIT --xflags 0 --extsize $hint
+_file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_EXTSZINHERIT --xflags 0 --extsize 0
+_file_attr_ver1 --get --verbose --masks --getflags $dflags | _filter_fileattr_masks
+$XFS_IO_PROG -F -r -c "extsize" $dir | _filter_scratch
+
+FILEATTR_DIR=$dir
+TEST_FILEATTR_NAME=cowfoo
+cowfile=$dir/cowfoo
+touch $cowfile
+if $XFS_IO_PROG -F -r -c "cowextsize $hint" $cowfile >>$seqres.full 2>&1; then
+	_file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_COWEXTSIZE --xflags 0 --cowextsize $hint2 \
+		>>$seqres.full 2>&1 && _fail "cowextsize clear with non-zero value succeeded"
+
+	_file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_NODUMP --xflags $FS_XFLAG_NODUMP --cowextsize $hint2
+	$XFS_IO_PROG -F -r -c "cowextsize" $cowfile | grep -q "\[$hint\]" || \
+		_fail "cowextsize lost on NODUMP set"
+
+	_file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_COWEXTSIZE --xflags 0 --cowextsize 0
+	$XFS_IO_PROG -F -r -c "cowextsize" $cowfile | grep -q "\[0\]" || \
+		_fail "cowextsize not cleared"
+fi
+
+_exit 0

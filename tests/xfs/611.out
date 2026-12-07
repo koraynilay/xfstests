@@ -1,0 +1,18 @@
+QA output created by 611
+unmasked sets preserve extsize
+----------e------------ ./foo
+projid=0 extsize=HINT cowextsize=0
+[HINT] SCRATCH_MNT/dir/foo
+------d---e------------ ./foo
+projid=0 extsize=HINT cowextsize=0
+----------e------------ ./foo
+projid=0 extsize=HINT cowextsize=0
+file_setattr: Invalid argument
+----------------------- ./foo
+projid=0 extsize=0 cowextsize=0
+[0] SCRATCH_MNT/dir/foo
+unmasked sets preserve extsize inherit
+------d----E----------- ./dir
+projid=0 extsize=HINT cowextsize=0
+[HINT] SCRATCH_MNT/dir
+unmasked sets preserve cowextsize

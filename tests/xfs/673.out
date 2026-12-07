@@ -1,0 +1,20 @@
+QA output created by 673
+masked regular file extsize
+------d---e------------ ./foo
+projid=0 extsize=HINT cowextsize=0
+[HINT] SCRATCH_MNT/dir/foo
+file_setattr: Invalid argument
+------d---------------- ./foo
+projid=0 extsize=0 cowextsize=0
+[0] SCRATCH_MNT/dir/foo
+wrong-type EXTSZINHERIT/EXTSIZE rejection
+file_setattr: Invalid argument
+file_setattr: Invalid argument
+masked directory extszinherit
+------d----E----------- ./dir
+projid=0 extsize=HINT cowextsize=0
+[HINT] SCRATCH_MNT/dir
+file_setattr: Invalid argument
+------d---------------- ./dir
+projid=0 extsize=0 cowextsize=0
+[0] SCRATCH_MNT/dir
