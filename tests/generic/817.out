@@ -1,0 +1,10 @@
+QA output created by 817
+unmasked sets preserve projid
+projid = 420
+unmasked set changes projid
+projid = 69
+FS_XFLAG_PROJID only reported with AT_FILEATTR_MASKS
+------d---------------- ./foo
+rw=0x0 ro=0x0 projid=69 extsize=0 cowextsize=0
+------d------------J--- ./foo
+projid=69 extsize=0 cowextsize=0

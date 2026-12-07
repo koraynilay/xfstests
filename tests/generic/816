@@ -1,0 +1,51 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 816
+#
+# Test FILE_ATTR_SIZE_VER1 struct sizes and VER0-compatible behaviour without
+# AT_FILEATTR_MASKS.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl
+
+. ./common/fileattr
+
+_require_scratch
+_require_file_attr
+_require_file_attr_masks
+
+_scratch_mkfs >>$seqres.full 2>&1
+_scratch_mount
+
+TEST_FILEATTR_NAME=foo
+TEST_FILE=$SCRATCH_MNT/$TEST_FILEATTR_NAME
+
+touch $TEST_FILE
+flags=$((FS_XFLAG_APPEND | FS_XFLAG_NODUMP))
+
+echo "struct size checks"
+_file_attr_ver1 --get --size 24 --getflags $flags
+_file_attr_ver1 --get --size 32
+_file_attr_ver1 --get --size 40 --getflags $flags
+_file_attr_ver1 --get --size 48 --getflags $flags
+_file_attr_ver1 --get --masks --size 24
+_file_attr_ver1 --set --masks --size 24 --rw-mask $FS_XFLAG_NODUMP --xflags $FS_XFLAG_NODUMP
+
+echo "masks and VER1 xflags need AT_FILEATTR_MASKS"
+_file_attr_ver1 --set --rw-mask $FS_XFLAG_NODUMP --xflags $FS_XFLAG_NODUMP
+_file_attr_ver1 --set --ro-mask $FS_XFLAG_NODUMP
+_file_attr_ver1 --set --xflags $FS_XFLAG_PROJID
+
+echo "unmasked set (so without AT_FILEATTR_MASKS)"
+_file_attr_ver1 --set --xflags $flags
+_file_attr_ver1 --get --verbose --getflags $flags
+_file_attr_ver1 --set --xflags $FS_XFLAG_APPEND
+_file_attr_ver1 --get --getflags $flags
+_file_attr --set --set-nodump
+_file_attr_ver1 --get --getflags $flags
+_file_attr_ver1 --set --xflags 0
+_file_attr_ver1 --get --getflags $flags
+
+_exit 0

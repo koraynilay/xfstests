@@ -1,0 +1,44 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 818
+#
+# Test that unmasked file_setattr(), VER0 file_setattr(), FS_IOC_FSSETXATTR
+# and (when supported) FS_IOC_SETFLAGS preserve FS_XFLAG_VERITY.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl verity
+
+. ./common/verity
+. ./common/fileattr
+
+_require_scratch_verity
+_require_file_attr
+_require_file_attr_masks
+_require_command "$CHATTR_PROG" chattr
+_require_xfs_io_command "chattr" "d"
+
+_scratch_mkfs_verity >>$seqres.full 2>&1
+_scratch_mount
+
+TEST_FILEATTR_NAME=verity_file
+TEST_FILE=$SCRATCH_MNT/$TEST_FILEATTR_NAME
+_fsv_create_enable_file $TEST_FILE
+
+echo "unmasked sets preserve FS_XFLAG_VERITY"
+flags=$((FS_XFLAG_VERITY | FS_XFLAG_NODUMP))
+_file_attr --set --set-nodump
+_file_attr_ver1 --get --getflags $flags
+_file_attr_ver1 --set --xflags $FS_XFLAG_VERITY
+_file_attr_ver1 --get --getflags $flags
+$XFS_IO_PROG -F -r -c "chattr +d" $TEST_FILE
+_file_attr_ver1 --get --getflags $flags
+$XFS_IO_PROG -F -r -c "chattr -d" $TEST_FILE
+
+if $CHATTR_PROG +d $TEST_FILE >>$seqres.full 2>&1; then
+	_file_attr_ver1 --get --getflags $flags | awk '{print $1}' | grep -q 'd.*v' || \
+		_fail "chattr +d lost VERITY or failed to set NODUMP"
+fi
+
+_exit 0

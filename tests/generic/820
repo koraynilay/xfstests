@@ -1,0 +1,48 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 820
+#
+# Test that unmasked file_setattr(), VER0 file_setattr(), FS_IOC_SETFLAGS
+# and FS_IOC_FSSETXATTR preserve FS_XFLAG_COMPR.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl compress
+
+. ./common/fileattr
+
+_require_scratch
+_require_file_attr
+_require_file_attr_masks
+_require_chattr d
+_require_xfs_io_command "chattr" "d"
+
+if [ "$FSTYP" = "f2fs" ]; then
+	_scratch_mkfs "-O extra_attr,compression" >>$seqres.full 2>&1 || \
+		_notrun "f2fs compression mkfs unsupported"
+else
+	_scratch_mkfs >>$seqres.full 2>&1
+fi
+_scratch_mount
+
+TEST_FILEATTR_NAME=comp_file
+TEST_FILE=$SCRATCH_MNT/$TEST_FILEATTR_NAME
+touch $TEST_FILE
+$CHATTR_PROG +c $TEST_FILE >>$seqres.full 2>&1 || \
+	_notrun "chattr +c not supported on $FSTYP"
+_file_attr_ver1 --get --getflags $FS_XFLAG_COMPR | awk '{print $1}' | grep -q 'c' || \
+	_notrun "FS_XFLAG_COMPR not reported on $FSTYP"
+
+echo "unmasked sets preserve FS_XFLAG_COMPR"
+flags=$((FS_XFLAG_COMPR | FS_XFLAG_NODUMP))
+_file_attr --set --set-nodump
+_file_attr_ver1 --get --getflags $flags
+_file_attr_ver1 --set --xflags $FS_XFLAG_COMPR
+_file_attr_ver1 --get --getflags $flags
+$CHATTR_PROG +d $TEST_FILE
+_file_attr_ver1 --get --getflags $flags
+$XFS_IO_PROG -F -r -c "chattr -d" $TEST_FILE
+_file_attr_ver1 --get --getflags $flags
+
+_exit 0

@@ -1,0 +1,18 @@
+QA output created by 816
+struct size checks
+----------------------- ./foo
+file_getattr: Invalid argument
+----------------------- ./foo
+----------------------- ./foo
+file_getattr: Invalid argument
+file_setattr: Invalid argument
+masks and VER1 xflags need AT_FILEATTR_MASKS
+file_setattr: Invalid argument
+file_setattr: Invalid argument
+file_setattr: Invalid argument
+unmasked set (so without AT_FILEATTR_MASKS)
+---a--d---------------- ./foo
+rw=0x0 ro=0x0 projid=0 extsize=0 cowextsize=0
+---a------------------- ./foo
+---a--d---------------- ./foo
+----------------------- ./foo
