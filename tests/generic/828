@@ -1,0 +1,42 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 828
+#
+# Test unmasked file_setattr() CAP_LINUX_IMMUTABLE checks in a non-init user
+# namespace.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl perms
+
+_cleanup()
+{
+	cd /
+	[ -n "$TEST_FILE" ] && [ -e "$TEST_FILE" ] && \
+		_file_attr_ver1 --set --xflags 0 >>$seqres.full 2>&1
+	rm -f $tmp.*
+}
+
+. ./common/fileattr
+
+_require_scratch
+_require_userns
+_require_file_attr
+_require_file_attr_masks
+
+_scratch_mkfs >>$seqres.full 2>&1
+_scratch_mount
+
+TEST_FILEATTR_NAME=foo
+TEST_FILE=$SCRATCH_MNT/$TEST_FILEATTR_NAME
+
+touch $TEST_FILE
+_file_attr_ver1 --set --xflags $FS_XFLAG_APPEND
+
+echo "unmasked sets in non-init userns"
+_file_attr_ver1_userns --set --xflags 0
+_file_attr_userns --set --set-nodump
+_file_attr_ver1 --get --getflags $((FS_XFLAG_APPEND | FS_XFLAG_NODUMP))
+
+_exit 0

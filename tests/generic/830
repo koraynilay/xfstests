@@ -1,0 +1,42 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 830
+#
+# Test that unmasked file_setattr(), VER0 file_setattr(), FS_IOC_SETFLAGS and
+# FS_IOC_FSSETXATTR preserve mount-wide FS_XFLAG_CASEFOLD (-o nocase, e.g. ntfs).
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl casefold
+
+. ./common/fileattr
+
+_require_scratch
+_require_file_attr
+_require_file_attr_masks
+_require_chattr d
+_require_xfs_io_command "chattr" "d"
+
+_scratch_mkfs >>$seqres.full 2>&1
+_try_scratch_mount -o nocase >>$seqres.full 2>&1 || \
+	_notrun "$FSTYP -o nocase not supported"
+
+TEST_FILEATTR_NAME=foo
+TEST_FILE=$SCRATCH_MNT/$TEST_FILEATTR_NAME
+touch $TEST_FILE
+_file_attr_ver1 --get --getflags $FS_XFLAG_CASEFOLD | awk '{print $1}' | grep -q 'F' || \
+	_notrun "$FSTYP -o nocase does not report FS_XFLAG_CASEFOLD"
+
+echo "unmasked sets preserve mount-wide FS_XFLAG_CASEFOLD"
+flags=$((FS_XFLAG_CASEFOLD | FS_XFLAG_NODUMP))
+_file_attr --set --set-nodump
+_file_attr_ver1 --get --getflags $flags
+_file_attr_ver1 --set --xflags $FS_XFLAG_CASEFOLD
+_file_attr_ver1 --get --getflags $flags
+$CHATTR_PROG +d $TEST_FILE
+_file_attr_ver1 --get --getflags $flags
+$XFS_IO_PROG -F -r -c "chattr -d" $TEST_FILE
+_file_attr_ver1 --get --getflags $flags
+
+_exit 0

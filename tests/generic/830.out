@@ -1,0 +1,6 @@
+QA output created by 830
+unmasked sets preserve mount-wide FS_XFLAG_CASEFOLD
+------d----------F----- ./foo
+-----------------F----- ./foo
+------d----------F----- ./foo
+-----------------F----- ./foo
