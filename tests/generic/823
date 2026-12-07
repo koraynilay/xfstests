@@ -1,0 +1,67 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 823
+#
+# Test FS_XFLAG_PROJID with AT_FILEATTR_MASKS: set, preserve and clear.
+#
+. ./common/preamble
+_begin_fstest auto quick quota ioctl
+
+. ./common/fileattr
+
+_require_scratch
+_require_file_attr
+_require_file_attr_masks
+_require_xfs_io_command "chproj"
+
+case "$FSTYP" in
+ext4)
+	_scratch_mkfs "-O project" >>$seqres.full 2>&1 || \
+		_notrun "ext4 -O project unsupported"
+	;;
+f2fs)
+	_scratch_mkfs "-O extra_attr,project_quota" >>$seqres.full 2>&1 || \
+		_notrun "f2fs project_quota unsupported"
+	;;
+*)
+	_scratch_mkfs >>$seqres.full 2>&1
+	;;
+esac
+_scratch_mount
+
+TEST_FILEATTR_NAME=foo
+TEST_FILE=$SCRATCH_MNT/$TEST_FILEATTR_NAME
+
+$XFS_IO_PROG -f -c "chproj 69" $SCRATCH_MNT/.proj_probe >>$seqres.full 2>&1 || \
+	_notrun "$FSTYP does not support project IDs"
+rm -f $SCRATCH_MNT/.proj_probe
+touch $TEST_FILE
+
+echo "set projid via rw_mask=FS_XFLAG_PROJID"
+file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_PROJID \
+	--xflags $FS_XFLAG_PROJID --projid 69
+$XFS_IO_PROG -r -c "lsproj" $TEST_FILE
+file_attr_ver1 --get --verbose --masks --getflags $FS_XFLAG_PROJID | \
+	sed 's/^rw=[^ ]* ro=[^ ]* //'
+
+echo "projid preserved when FS_XFLAG_PROJID is not in rw_mask"
+file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_NODUMP \
+	--xflags $FS_XFLAG_NODUMP
+$XFS_IO_PROG -r -c "lsproj" $TEST_FILE
+
+echo "projid preserved when FS_XFLAG_PROJID is not in rw_mask but it has a value"
+file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_NODUMP \
+	--xflags $FS_XFLAG_NODUMP --projid 1337
+$XFS_IO_PROG -r -c "lsproj" $TEST_FILE
+
+echo "clearing FS_XFLAG_PROJID requires fa_projid=0"
+file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_PROJID --xflags 0 \
+	--projid 69
+file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_PROJID --xflags 0
+$XFS_IO_PROG -r -c "lsproj" $TEST_FILE
+file_attr_ver1 --get --verbose --masks --getflags $FS_XFLAG_PROJID | \
+	sed 's/^rw=[^ ]* ro=[^ ]* //'
+
+_exit 0

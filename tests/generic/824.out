@@ -1,0 +1,5 @@
+QA output created by 824
+masked requests on FS_XFLAG_VERITY
+----------------v------ ./verity_file
+------d---------v------ ./verity_file
+----------------v------ ./verity_file

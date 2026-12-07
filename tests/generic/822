@@ -1,0 +1,59 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 822
+#
+# Test AT_FILEATTR_MASKS file_setattr() validation, GET mask sanity and masked
+# set/clear.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl
+
+. ./common/fileattr
+
+_require_scratch
+_require_file_attr
+_require_file_attr_masks
+
+_scratch_mkfs >>$seqres.full 2>&1
+_scratch_mount
+
+TEST_FILEATTR_NAME=foo
+TEST_FILE=$SCRATCH_MNT/$TEST_FILEATTR_NAME
+touch $TEST_FILE
+unknown_flag=0x8000000
+
+echo "invalid masked requests"
+file_attr_ver1 --set --masks --xflags $FS_XFLAG_NODUMP
+file_attr_ver1 --set --masks --rw-mask $unknown_flag --xflags $unknown_flag
+file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_NODUMP --xflags $unknown_flag
+
+echo "read-only xflags in rw mask"
+for flag in $FS_XFLAG_PREALLOC $FS_XFLAG_HASATTR $FS_XFLAG_VERITY \
+	    $FS_XFLAG_CASEFOLD $FS_XFLAG_CASENONPRESERVING $FS_XFLAG_ENCRYPT \
+	    $FS_XFLAG_COMPR; do
+	file_attr_ver1 --set --masks --rw-mask $flag --xflags $flag
+done
+
+echo "masked get"
+masks=$(file_attr_ver1 --get --masks --verbose)
+echo "$masks" >>$seqres.full
+rw=$(echo "$masks" | awk '/^rw=/ { sub(/rw=/, "", $1); print $1 }')
+ro=$(echo "$masks" | awk '/^rw=/ { sub(/ro=/, "", $2); print $2 }')
+if [ $((rw & ro)) -ne 0 ]; then
+	echo "rw and ro masks overlap: rw=$rw ro=$ro"
+fi
+
+echo "masked set and clear"
+flags=$((FS_XFLAG_APPEND | FS_XFLAG_NODUMP))
+file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_NODUMP --xflags $flags
+file_attr_ver1 --get --getflags $flags
+file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_APPEND --xflags $FS_XFLAG_APPEND
+file_attr_ver1 --get --getflags $flags
+file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_NODUMP --xflags 0 --ro-mask 0xffffffffffffffff
+file_attr_ver1 --get --getflags $flags
+file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_APPEND --xflags 0
+file_attr_ver1 --get --getflags $flags
+
+_exit 0

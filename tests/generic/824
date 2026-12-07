@@ -1,0 +1,46 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 824
+#
+# Test that FS_XFLAG_VERITY is preserved across masked file_setattr() and
+# rejected in fa_xflags_rw_mask when absent from the filesystem's rw_mask.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl verity
+
+. ./common/verity
+. ./common/fileattr
+
+_require_scratch_verity
+_require_file_attr
+_require_file_attr_masks
+
+_scratch_mkfs_verity >>$seqres.full 2>&1
+_scratch_mount
+
+TEST_FILEATTR_NAME=verity_file
+TEST_FILE=$SCRATCH_MNT/$TEST_FILEATTR_NAME
+_fsv_create_enable_file $TEST_FILE
+
+echo "masked requests on FS_XFLAG_VERITY"
+flags=$((FS_XFLAG_VERITY | FS_XFLAG_NODUMP))
+file_attr_ver1 --get --masks --getflags $FS_XFLAG_VERITY
+masks=$(file_attr_ver1 --get --masks --verbose)
+echo "$masks" >>$seqres.full
+rw=$(echo "$masks" | awk '/^rw=/ { sub(/rw=/, "", $1); print $1 }')
+if [ $((rw & FS_XFLAG_VERITY)) -eq 0 ]; then
+	# Reject clearing VERITY only when absent from rw_mask.
+	err=$(file_attr_ver1 --set --masks \
+		--rw-mask $FS_XFLAG_VERITY --xflags 0 2>&1) && \
+		_fail "unexpectedly cleared VERITY when absent from rw_mask"
+	echo "$err" | grep -q "Operation not supported" || \
+		_fail "unexpected error clearing VERITY: $err"
+fi
+file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_NODUMP --xflags $flags
+file_attr_ver1 --get --masks --getflags $flags
+file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_NODUMP --xflags 0
+file_attr_ver1 --get --masks --getflags $flags
+
+_exit 0

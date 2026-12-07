@@ -1,0 +1,14 @@
+QA output created by 823
+set projid via rw_mask=FS_XFLAG_PROJID
+projid = 69
+-------------------J--- ./foo
+projid=69
+projid preserved when FS_XFLAG_PROJID is not in rw_mask
+projid = 69
+projid preserved when FS_XFLAG_PROJID is not in rw_mask but it has a value
+projid = 69
+clearing FS_XFLAG_PROJID requires fa_projid=0
+file_setattr: Invalid argument
+projid = 0
+----------------------- ./foo
+projid=0

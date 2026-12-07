@@ -1,0 +1,5 @@
+QA output created by 826
+masked requests on FS_XFLAG_COMPR
+--------------------c-- ./comp_file
+------d-------------c-- ./comp_file
+--------------------c-- ./comp_file
