@@ -1,0 +1,57 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 829
+#
+# Test masked file_setattr() CAP_LINUX_IMMUTABLE and project ID checks in a
+# non-init user namespace.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl perms quota
+
+. ./common/fileattr
+
+_require_scratch
+_require_userns
+_require_file_attr
+_require_file_attr_masks
+
+case "$FSTYP" in
+ext4)
+	_scratch_mkfs "-O project" >>$seqres.full 2>&1 || \
+		_scratch_mkfs >>$seqres.full 2>&1
+	;;
+f2fs)
+	_scratch_mkfs "-O extra_attr,project_quota" >>$seqres.full 2>&1 || \
+		_scratch_mkfs >>$seqres.full 2>&1
+	;;
+*)
+	_scratch_mkfs >>$seqres.full 2>&1
+	;;
+esac
+_scratch_mount
+
+TEST_FILEATTR_NAME=foo
+TEST_FILE=$SCRATCH_MNT/$TEST_FILEATTR_NAME
+
+touch $TEST_FILE
+file_attr_ver1 --set --xflags $FS_XFLAG_APPEND
+
+echo "masked sets in non-init userns"
+file_attr_ver1_userns --set --masks --rw-mask $FS_XFLAG_APPEND --xflags 0
+file_attr_ver1_userns --set --masks --rw-mask $FS_XFLAG_NODUMP --xflags $FS_XFLAG_NODUMP
+file_attr_ver1 --get --getflags $((FS_XFLAG_APPEND | FS_XFLAG_NODUMP))
+
+if $XFS_IO_PROG -c "chproj 69" $TEST_FILE >>$seqres.full 2>&1; then
+	file_attr_ver1_userns --set --masks \
+		--rw-mask $FS_XFLAG_PROJID --xflags 0 \
+		2>>$seqres.full && _fail "projid cleared in non-init userns"
+	file_attr_ver1_userns --set --masks \
+		--rw-mask $FS_XFLAG_NODUMP --xflags 0 || \
+		_fail "masked NODUMP clear failed in non-init userns"
+	$XFS_IO_PROG -r -c "lsproj" $TEST_FILE | grep -q "projid = 69" || \
+		_fail "projid changed in non-init userns"
+fi
+
+_exit 0

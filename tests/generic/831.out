@@ -1,0 +1,4 @@
+QA output created by 831
+masked requests on mount-wide FS_XFLAG_CASEFOLD
+------d----------F----- ./foo
+-----------------F----- ./foo

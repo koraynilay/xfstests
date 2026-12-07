@@ -1,0 +1,4 @@
+QA output created by 828
+unmasked sets in non-init userns
+file_setattr: Operation not permitted
+---a--d---------------- ./foo
