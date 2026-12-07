@@ -1,0 +1,98 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 832
+#
+# Test that setting NODUMP via unmasked or VER0 file_setattr() on overlayfs
+# in a non-init user namespace preserves IMMUTABLE/APPEND in overlay.protattr
+# (including across remount), while still enforcing CAP_LINUX_IMMUTABLE.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl perms
+
+_cleanup()
+{
+	cd /
+	if [ -n "$merge" ]; then
+		$CHATTR_PROG -ia $merge/imm $merge/app >>$seqres.full 2>&1
+		_unmount $merge 2>/dev/null
+	fi
+	rm -f $tmp.*
+}
+
+. ./common/attr
+. ./common/fileattr
+
+_exclude_fs overlay
+_require_extra_fs overlay
+_require_scratch
+_require_userns
+_require_attrs trusted
+_require_file_attr
+_require_file_attr_masks
+_require_command "$CHATTR_PROG" chattr
+
+_scratch_mkfs >>$seqres.full 2>&1
+_scratch_mount
+_supports_filetype $SCRATCH_MNT || _notrun "overlayfs test requires d_type"
+
+ovl_file_attr_ver1()
+{
+	$here/src/file_attr_ver1 "$@"
+}
+
+ovl_file_attr_userns()
+{
+	__fileattr_in_userns $here/src/file_attr "$@"
+}
+
+ovl_file_attr_ver1_userns()
+{
+	__fileattr_in_userns $here/src/file_attr_ver1 "$@"
+}
+
+lower=$SCRATCH_MNT/lower
+upper=$SCRATCH_MNT/upper
+work=$SCRATCH_MNT/work
+merge=$SCRATCH_MNT/merge
+mkdir -p $lower $upper $work $merge
+
+mount_overlay()
+{
+	_mount -t overlay overlay $merge -o lowerdir=$lower,upperdir=$upper,workdir=$work
+}
+
+mount_overlay >>$seqres.full 2>&1 || _notrun "overlayfs mount unsupported on $FSTYP"
+echo data > $merge/imm
+echo data > $merge/app
+ovl_file_attr_ver1 --set --xflags $FS_XFLAG_IMMUTABLE $merge ./imm >>$seqres.full 2>&1 || \
+	_notrun "overlayfs protattr unsupported on $FSTYP"
+ovl_file_attr_ver1 --set --xflags $FS_XFLAG_APPEND $merge ./app
+
+echo "unmasked NODUMP in non-init userns preserves IMMUTABLE/APPEND"
+flags=$((FS_XFLAG_IMMUTABLE | FS_XFLAG_APPEND | FS_XFLAG_NODUMP))
+ovl_file_attr_userns --set --set-nodump $merge ./imm
+ovl_file_attr_userns --set --set-nodump $merge ./app
+# clears IMMUTABLE, keeps NODUMP
+ovl_file_attr_ver1_userns --set --xflags $FS_XFLAG_NODUMP $merge ./imm
+ovl_file_attr_ver1 --get --getflags $flags $merge ./imm
+ovl_file_attr_ver1 --get --getflags $flags $merge ./app
+$XFS_IO_PROG -c "pwrite 0 4" $merge/imm >>$seqres.full 2>&1 && \
+	_fail "write to immutable overlayfs file succeeded"
+$XFS_IO_PROG -c "truncate 0" $merge/app >>$seqres.full 2>&1 && \
+	_fail "truncate of append-only overlayfs file succeeded"
+
+_unmount $merge
+mount_overlay >>$seqres.full 2>&1 || _fail "overlayfs remount failed"
+
+echo "after overlayfs remount"
+ovl_file_attr_ver1 --get --getflags $flags $merge ./imm
+ovl_file_attr_ver1 --get --getflags $flags $merge ./app
+# clears NODUMP, keeps IMMUTABLE
+ovl_file_attr_ver1_userns --set --xflags $FS_XFLAG_IMMUTABLE $merge ./imm
+ovl_file_attr_ver1 --get --getflags $flags $merge ./imm
+ovl_file_attr_ver1_userns --set --xflags $FS_XFLAG_APPEND $merge ./app
+ovl_file_attr_ver1 --get --getflags $flags $merge ./app
+
+_exit 0

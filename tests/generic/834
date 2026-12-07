@@ -1,0 +1,56 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test No. 834
+#
+# Test that overlayfs rejects setting casefold on directories via masked
+# file_setattr().
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl casefold
+
+_cleanup()
+{
+	cd /
+	[ -n "$merge" ] && _unmount $merge 2>/dev/null
+	rm -f $tmp.*
+}
+
+. ./common/casefold
+. ./common/fileattr
+
+_exclude_fs overlay
+_require_extra_fs overlay
+_require_scratch
+_require_scratch_casefold
+_require_file_attr
+_require_file_attr_masks
+
+_scratch_mkfs_casefold >>$seqres.full 2>&1 || _notrun "$FSTYP mkfs with casefold failed"
+_scratch_mount_casefold
+_supports_filetype $SCRATCH_MNT || _notrun "overlayfs test requires d_type"
+
+TEST_FILEATTR_NAME=cfdir
+FILEATTR_DIR=$SCRATCH_MNT/merge
+TEST_FILE=$FILEATTR_DIR/$TEST_FILEATTR_NAME
+lower=$SCRATCH_MNT/lower
+upper=$SCRATCH_MNT/upper
+work=$SCRATCH_MNT/work
+merge=$SCRATCH_MNT/merge
+mkdir -p $lower $upper $work $merge
+
+mkdir $upper/cf_probe
+$CHATTR_PROG +F $upper/cf_probe >>$seqres.full 2>&1 || \
+	_notrun "$FSTYP does not allow chattr +F on directories"
+rmdir $upper/cf_probe
+
+_mount -t overlay overlay $merge -o lowerdir=$lower,upperdir=$upper,workdir=$work \
+	>>$seqres.full 2>&1 || _notrun "overlayfs mount unsupported on $FSTYP"
+mkdir $TEST_FILE
+
+echo "overlayfs rejects setting FS_XFLAG_CASEFOLD"
+_file_attr_ver1 --set --masks --rw-mask $FS_XFLAG_CASEFOLD --xflags $FS_XFLAG_CASEFOLD
+_file_attr_ver1 --get --getflags $FS_XFLAG_CASEFOLD
+
+_exit 0
