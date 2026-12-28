@@ -1,0 +1,44 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 koraynilay.  All Rights Reserved.
+#
+# FS QA Test 839
+#
+# Test that chattr (FS_IOC_SETFLAGS) and xfs_io (FS_IOC_FSSETXATTR) can toggle
+# nodump on an fs-verity file without failing or losing verity.
+#
+. ./common/preamble
+_begin_fstest auto quick ioctl verity
+
+_cleanup()
+{
+	cd /
+	_restore_fsverity_signatures
+	rm -f $tmp.*
+}
+
+. ./common/filter
+. ./common/verity
+
+_require_scratch_verity
+_require_command "$CHATTR_PROG" chattr
+_require_command "$LSATTR_PROG" lsattr
+_require_xfs_io_command "chattr" "d"
+_disable_fsverity_signatures
+
+_scratch_mkfs_verity >>$seqres.full 2>&1
+_scratch_mount
+
+file=$SCRATCH_MNT/verity_file
+_fsv_create_enable_file $file
+
+$CHATTR_PROG +d $file
+$LSATTR_PROG -l $file | grep -oE 'No_Dump|Verity'
+$CHATTR_PROG -d $file
+$LSATTR_PROG -l $file | grep -oE 'No_Dump|Verity'
+$XFS_IO_PROG -F -r -c "chattr +d" $file
+$LSATTR_PROG -l $file | grep -oE 'No_Dump|Verity'
+$XFS_IO_PROG -F -r -c "chattr -d" $file
+$LSATTR_PROG -l $file | grep -oE 'No_Dump|Verity'
+
+_exit 0
